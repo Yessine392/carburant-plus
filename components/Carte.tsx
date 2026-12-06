@@ -175,12 +175,11 @@ export default function Carte(props: ProprietesCarte) {
 
   return (
     <>
-      <div
-        ref={conteneur}
-        className="absolute inset-0"
-        role="region"
-        aria-label="Carte des stations. La liste contient les mêmes informations."
-      />
+      {/* La feuille de style de MapLibre impose « position: relative » au conteneur de la carte :
+          on le place donc dans un cadre absolu et on lui donne toute la hauteur de ce cadre. */}
+      <div className="absolute inset-0" role="region" aria-label="Carte des stations. La liste contient les mêmes informations.">
+        <div ref={conteneur} className="h-full w-full" />
+      </div>
       {indisponible && (
         <p className="verre pointer-events-none absolute top-20 left-1/2 -translate-x-1/2 rounded-full whitespace-nowrap px-4 py-2 text-sm text-texte-2 shadow-douce">
           Fond de carte indisponible pour le moment
