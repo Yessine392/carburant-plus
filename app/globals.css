@@ -140,8 +140,8 @@ body {
 .pastille-inconnu { background: #475569; }
 /* Station hors du « top » : simple point, le prix s'affiche au survol */
 .pastille-point {
-  width: 14px;
-  height: 14px;
+  width: 11px;
+  height: 11px;
   padding: 0;
   font-size: 0;
   border-width: 2px;

@@ -253,13 +253,13 @@ function dessinerTrace(m: maplibregl.Map, trace: [number, number][] | null) {
     type: "line",
     source: "trajet",
     layout: { "line-cap": "round", "line-join": "round" },
-    paint: { "line-color": "#0f766e", "line-width": 10, "line-opacity": 0.25 },
+    paint: { "line-color": "#0f766e", "line-width": 14, "line-opacity": 0.3 },
   });
   m.addLayer({
     id: "trajet",
     type: "line",
     source: "trajet",
     layout: { "line-cap": "round", "line-join": "round" },
-    paint: { "line-color": "#14b8a6", "line-width": 4.5 },
+    paint: { "line-color": "#0d9488", "line-width": 6 },
   });
 }
