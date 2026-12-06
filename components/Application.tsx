@@ -220,12 +220,13 @@ export function Application({ modeInitial = "autour" }: { modeInitial?: Mode }) 
     }
   }, [depart, arrivee, couloir, prefs.carburant]);
 
-  // Relance automatique quand on change l'écart ou le carburant après une première recherche.
+  // Recherche automatique dès que départ et arrivée sont connus, puis à chaque changement
+  // d'écart ou de carburant.
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
-    if (trajet) chercherTrajet();
+    if (depart && arrivee) chercherTrajet();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [couloir, prefs.carburant]);
+  }, [couloir, prefs.carburant, depart, arrivee]);
 
   // --- Données dérivées ---
   const stationsZone: StationListe[] = useMemo(() => {

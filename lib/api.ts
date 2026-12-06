@@ -223,13 +223,20 @@ export async function geocoder(q: string): Promise<ResultatGeocodage[]> {
   const json = (await rep.json()) as {
     features?: { geometry: { coordinates: [number, number] }; properties: Record<string, string> }[];
   };
+  const vus = new Set<string>();
   return (json.features ?? []).map((f) => ({
     libelle: f.properties.type === "municipality" ? f.properties.city : f.properties.label,
     detail: [f.properties.postcode, f.properties.context].filter(Boolean).join(" · "),
     lon: f.geometry.coordinates[0],
     lat: f.geometry.coordinates[1],
     type: f.properties.type,
-  }));
+  })).filter((r) => {
+    // Le géocodeur renvoie parfois deux fois le même lieu : on ne garde que le premier.
+    const cle = `${r.libelle}|${r.detail}`;
+    if (vus.has(cle)) return false;
+    vus.add(cle);
+    return true;
+  });
 }
 
 // ---------------------------------------------------------------------------

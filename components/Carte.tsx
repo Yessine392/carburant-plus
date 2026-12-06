@@ -18,7 +18,7 @@ const STYLES = {
 };
 const FRANCE: [number, number] = [2.4, 46.6];
 /** Nombre maximal de pastilles avec prix affichées en même temps. */
-const PASTILLES_MAX = 25;
+const PASTILLES_MAX = 40;
 
 export interface ProprietesCarte {
   stations: StationAffichee[];
@@ -39,7 +39,7 @@ export default function Carte(props: ProprietesCarte) {
   const { stations, carburant, niveau, position, trace, selection, theme, cleCadrage } = props;
   const conteneur = useRef<HTMLDivElement>(null);
   const carte = useRef<maplibregl.Map | null>(null);
-  const marqueurs = useRef(new Map<string, { m: maplibregl.Marker; el: HTMLButtonElement }>());
+  const marqueurs = useRef(new Map<string, { m: maplibregl.Marker; el: HTMLButtonElement; rang: number }>());
   const marqueurPosition = useRef<maplibregl.Marker | null>(null);
   // Dernières propriétés, lues par les gestionnaires d'événements de la carte.
   const [indisponible, setIndisponible] = useState(false);
@@ -64,6 +64,8 @@ export default function Carte(props: ProprietesCarte) {
       dragRotate: false,
     });
     m.touchZoomRotate.disableRotation();
+    // Après chaque déplacement ou zoom, on recalcule quelles pastilles afficher en entier.
+    m.on("moveend", () => desencombrer(m, marqueurs.current, dernier.current.selection));
     // Fond de carte injoignable (hors ligne…) : on le signale, la liste reste utilisable.
     m.on("error", (e) => {
       if (/style|tiles|Failed to fetch/i.test(String(e.error?.message))) setIndisponible(true);
@@ -94,21 +96,19 @@ export default function Carte(props: ProprietesCarte) {
     const tries = [...stations].sort(
       (a, b) => (prixDisponible(b, carburant) ?? 99) - (prixDisponible(a, carburant) ?? 99),
     );
-    // Pour garder une carte lisible, seules les stations les moins chères portent une pastille
-    // avec le prix ; les autres sont de simples points colorés (le prix apparaît au survol).
-    const rangPrix = new Map(
-      [...tries].reverse().map((s, i) => [s.id, i] as const),
-    );
+    // Rang de prix : 0 = la moins chère.
+    const rangPrix = new Map([...tries].reverse().map((s, i) => [s.id, i] as const));
     for (const s of tries) {
       presents.add(s.id);
       const prix = prixDisponible(s, carburant);
       const texte = prix === null ? "—" : prixLitre(prix);
-      const reduite = (rangPrix.get(s.id) ?? 0) >= PASTILLES_MAX && s.id !== selection;
-      const classe = `pastille pastille-${niveau(prix)}${reduite ? " pastille-point" : ""}${s.id === selection ? " pastille-active" : ""}`;
+      const classe = `pastille pastille-${niveau(prix)}${s.id === selection ? " pastille-active" : ""}`;
+      const rang = rangPrix.get(s.id) ?? 0;
       const existant = marqueurs.current.get(s.id);
       if (existant) {
         existant.el.textContent = texte;
         existant.el.className = classe;
+        existant.rang = rang;
         existant.m.getElement().style.zIndex = s.id === selection ? "10" : "";
         continue;
       }
@@ -124,7 +124,7 @@ export default function Carte(props: ProprietesCarte) {
         dernier.current.onSelection(s.id);
       });
       const mk = new maplibregl.Marker({ element: el, anchor: "bottom", offset: [0, -6] }).setLngLat([s.lon, s.lat]).addTo(m);
-      marqueurs.current.set(s.id, { m: mk, el });
+      marqueurs.current.set(s.id, { m: mk, el, rang });
     }
     for (const [id, { m: mk }] of marqueurs.current) {
       if (!presents.has(id)) {
@@ -132,6 +132,7 @@ export default function Carte(props: ProprietesCarte) {
         marqueurs.current.delete(id);
       }
     }
+    desencombrer(m, marqueurs.current, selection);
   }, [stations, carburant, niveau, selection]);
 
   // Position de l'utilisateur
@@ -151,7 +152,10 @@ export default function Carte(props: ProprietesCarte) {
   // Tracé de l'itinéraire
   useEffect(() => {
     const m = carte.current;
-    if (m?.isStyleLoaded()) dessinerTrace(m, trace);
+    if (!m) return;
+    // Si le style est encore en cours de chargement, on attend qu'il soit prêt.
+    if (m.isStyleLoaded()) dessinerTrace(m, trace);
+    else m.once("idle", () => dessinerTrace(m, dernier.current.trace));
   }, [trace]);
 
   // Recadrage sur les résultats, déclenché uniquement par la clé (le reste est lu via la référence).
@@ -195,6 +199,35 @@ export default function Carte(props: ProprietesCarte) {
       )}
     </>
   );
+}
+
+/**
+ * Évite que les pastilles se chevauchent : des moins chères aux plus chères, une station
+ * garde sa pastille de prix seulement si elle ne recouvre pas une pastille déjà placée ;
+ * sinon elle devient un simple point coloré (prix visible au survol).
+ */
+function desencombrer(
+  m: maplibregl.Map,
+  marqueurs: Map<string, { m: maplibregl.Marker; el: HTMLButtonElement; rang: number }>,
+  selection: string | null,
+) {
+  const LARGEUR = 64;
+  const HAUTEUR = 30;
+  const places: { x: number; y: number }[] = [];
+  const ordre = [...marqueurs.entries()].sort(([a, x], [b, y]) =>
+    a === selection ? -1 : b === selection ? 1 : x.rang - y.rang,
+  );
+  for (const [id, { m: mk, el }] of ordre) {
+    const p = m.project(mk.getLngLat());
+    const libre =
+      id === selection ||
+      (places.length < PASTILLES_MAX &&
+        places.every((q) => Math.abs(q.x - p.x) > LARGEUR || Math.abs(q.y - p.y) > HAUTEUR));
+    if (libre) places.push(p);
+    el.classList.toggle("pastille-point", !libre);
+    // Les pastilles complètes passent au-dessus des points.
+    mk.getElement().style.zIndex = id === selection ? "10" : libre ? "2" : "1";
+  }
 }
 
 /** Ajoute (ou met à jour) la ligne de l'itinéraire. */
