@@ -82,9 +82,14 @@ export default function Carte(props: ProprietesCarte) {
     };
   }, []);
 
-  // Changement de thème
+  // Changement de thème. On ne recharge le style que s'il change vraiment, et sans « diff » :
+  // un rechargement par différence supprimerait la couche de l'itinéraire, qui n'est pas
+  // dans le style d'origine. L'événement « style.load » la redessine ensuite.
+  const themeCourant = useRef(theme);
   useEffect(() => {
-    carte.current?.setStyle(STYLES[theme]);
+    if (!carte.current || themeCourant.current === theme) return;
+    themeCourant.current = theme;
+    carte.current.setStyle(STYLES[theme], { diff: false });
   }, [theme]);
 
   // Marqueurs de prix (mise à jour par différence)
