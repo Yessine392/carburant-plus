@@ -117,18 +117,22 @@ export default function Carte(props: ProprietesCarte) {
         existant.m.getElement().style.zIndex = s.id === selection ? "10" : "";
         continue;
       }
+      // MapLibre positionne l'élément du marqueur avec « transform » et « position: absolute » :
+      // la pastille stylée est donc un enfant, pour ne jamais écraser ce positionnement.
+      const conteneur = document.createElement("div");
       const el = document.createElement("button");
       el.type = "button";
       el.className = classe;
       el.textContent = texte;
       // La liste est la version accessible : on évite le doublon pour les lecteurs d'écran.
       el.tabIndex = -1;
-      el.setAttribute("aria-hidden", "true");
+      conteneur.setAttribute("aria-hidden", "true");
       el.addEventListener("click", (e) => {
         e.stopPropagation();
         dernier.current.onSelection(s.id);
       });
-      const mk = new maplibregl.Marker({ element: el, anchor: "bottom", offset: [0, -6] }).setLngLat([s.lon, s.lat]).addTo(m);
+      conteneur.appendChild(el);
+      const mk = new maplibregl.Marker({ element: conteneur, anchor: "bottom", offset: [0, -6] }).setLngLat([s.lon, s.lat]).addTo(m);
       marqueurs.current.set(s.id, { m: mk, el, rang });
     }
     for (const [id, { m: mk }] of marqueurs.current) {
@@ -216,21 +220,24 @@ function desencombrer(
   marqueurs: Map<string, { m: maplibregl.Marker; el: HTMLButtonElement; rang: number }>,
   selection: string | null,
 ) {
-  const LARGEUR = 64;
-  const HAUTEUR = 30;
+  const LARGEUR = 70;
+  const HAUTEUR = 32;
   const places: { x: number; y: number }[] = [];
   const ordre = [...marqueurs.entries()].sort(([a, x], [b, y]) =>
     a === selection ? -1 : b === selection ? 1 : x.rang - y.rang,
   );
   for (const [id, { m: mk, el }] of ordre) {
     const p = m.project(mk.getLngLat());
+    // Une station sans prix (rupture) reste toujours un simple point.
+    const sansPrix = el.textContent === "—";
     const libre =
       id === selection ||
-      (places.length < PASTILLES_MAX &&
+      (!sansPrix &&
+        places.length < PASTILLES_MAX &&
         places.every((q) => Math.abs(q.x - p.x) > LARGEUR || Math.abs(q.y - p.y) > HAUTEUR));
     if (libre) places.push(p);
     el.classList.toggle("pastille-point", !libre);
-    // Les pastilles complètes passent au-dessus des points.
+    // Les pastilles complètes passent au-dessus des points (zIndex sur le conteneur du marqueur).
     mk.getElement().style.zIndex = id === selection ? "10" : libre ? "2" : "1";
   }
 }

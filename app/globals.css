@@ -133,7 +133,7 @@ body {
   border-bottom: 2px solid rgb(255 255 255 / 0.9);
   transform: translateX(-50%) rotate(45deg);
 }
-.pastille { position: relative; }
+.pastille { position: relative; display: block; }
 .pastille-bon { background: var(--color-bon); }
 .pastille-moyen { background: var(--color-moyen); }
 .pastille-cher { background: var(--color-cher); }
