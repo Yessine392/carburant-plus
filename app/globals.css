@@ -138,6 +138,21 @@ body {
 .pastille-moyen { background: var(--color-moyen); }
 .pastille-cher { background: var(--color-cher); }
 .pastille-inconnu { background: #475569; }
+/* Station hors du « top » : simple point, le prix s'affiche au survol */
+.pastille-point {
+  width: 14px;
+  height: 14px;
+  padding: 0;
+  font-size: 0;
+  border-width: 2px;
+}
+.pastille-point::after { display: none; }
+.pastille-point:hover {
+  width: auto;
+  height: auto;
+  padding: 6px 9px;
+  font-size: 0.8125rem;
+}
 .pastille:hover,
 .pastille-active {
   transform: scale(1.15) translateY(-2px);

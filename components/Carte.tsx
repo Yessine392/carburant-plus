@@ -17,6 +17,8 @@ const STYLES = {
   clair: "https://tiles.openfreemap.org/styles/positron",
 };
 const FRANCE: [number, number] = [2.4, 46.6];
+/** Nombre maximal de pastilles avec prix affichées en même temps. */
+const PASTILLES_MAX = 25;
 
 export interface ProprietesCarte {
   stations: StationAffichee[];
@@ -92,11 +94,17 @@ export default function Carte(props: ProprietesCarte) {
     const tries = [...stations].sort(
       (a, b) => (prixDisponible(b, carburant) ?? 99) - (prixDisponible(a, carburant) ?? 99),
     );
+    // Pour garder une carte lisible, seules les stations les moins chères portent une pastille
+    // avec le prix ; les autres sont de simples points colorés (le prix apparaît au survol).
+    const rangPrix = new Map(
+      [...tries].reverse().map((s, i) => [s.id, i] as const),
+    );
     for (const s of tries) {
       presents.add(s.id);
       const prix = prixDisponible(s, carburant);
       const texte = prix === null ? "—" : prixLitre(prix);
-      const classe = `pastille pastille-${niveau(prix)}${s.id === selection ? " pastille-active" : ""}`;
+      const reduite = (rangPrix.get(s.id) ?? 0) >= PASTILLES_MAX && s.id !== selection;
+      const classe = `pastille pastille-${niveau(prix)}${reduite ? " pastille-point" : ""}${s.id === selection ? " pastille-active" : ""}`;
       const existant = marqueurs.current.get(s.id);
       if (existant) {
         existant.el.textContent = texte;

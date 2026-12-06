@@ -468,7 +468,14 @@ export function Application({ modeInitial = "autour" }: { modeInitial?: Mode }) 
         </section>
       )}
 
-      {mode === "autour" && etatPosition === "demande" && !position && <Squelettes />}
+      {mode === "autour" && etatPosition === "demande" && !position && (
+        <MessageEtat
+          icone={LocateFixed}
+          titre="Recherche de votre position…"
+          texte="Autorisez la localisation dans votre navigateur, ou cherchez directement une ville : la position n'est jamais obligatoire."
+          actions={[{ libelle: "Chercher un lieu", icone: Search, onClick: () => setModale("recherche") }]}
+        />
+      )}
       {mode === "autour" && etatPosition === "refusee" && !position && (
         <MessageEtat
           icone={LocateOff}
