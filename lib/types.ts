@@ -1,0 +1,77 @@
+// Types partagés entre le serveur (routes API) et l'interface.
+
+/** Codes internes des carburants, alignés sur les préfixes des champs du jeu de données. */
+export type CodeCarburant = "gazole" | "sp95" | "e10" | "sp98" | "e85" | "gplc";
+
+/** Prix d'un carburant dans une station. */
+export interface PrixCarburant {
+  /** Prix en euros par litre, ou null si le carburant n'est pas proposé. */
+  prix: number | null;
+  /** Date ISO de la dernière mise à jour du prix. */
+  maj: string | null;
+  /** Rupture signalée : "temporaire", "definitive" ou null. */
+  rupture: "temporaire" | "definitive" | null;
+}
+
+/** Plage horaire d'une journée (format « HH.MM » d'origine converti en « HH:MM »). */
+export interface HoraireJour {
+  jour: string; // « Lundi », « Mardi »…
+  ferme: boolean;
+  plages: { ouverture: string; fermeture: string }[];
+}
+
+/** Station normalisée, telle que renvoyée par nos routes API. */
+export interface Station {
+  id: string;
+  adresse: string;
+  ville: string;
+  cp: string;
+  lat: number;
+  lon: number;
+  /** « R » = route, « A » = autoroute. */
+  type: "route" | "autoroute";
+  automate24: boolean;
+  services: string[];
+  horaires: HoraireJour[];
+  carburants: Record<CodeCarburant, PrixCarburant>;
+}
+
+/** Station enrichie côté interface (distance, détour, score). */
+export interface StationAffichee extends Station {
+  /** Distance à vol d'oiseau depuis le point de recherche (km). */
+  distanceKm: number;
+  /** Détour estimé en minutes (aller-retour depuis la position ou depuis l'itinéraire). */
+  detourMin: number;
+  /** Détour estimé en kilomètres. */
+  detourKm: number;
+}
+
+export type ModeTri = "prix" | "distance" | "compromis";
+
+export interface Position {
+  lat: number;
+  lon: number;
+  /** Libellé lisible (« Autour de vous », « Lyon 69001 »…). */
+  libelle?: string;
+}
+
+/** Réponse de la route /api/stations. */
+export interface ReponseStations {
+  stations: Station[];
+  /** Date ISO à laquelle le serveur a récupéré les données. */
+  recupereLe: string;
+  /** Vrai si le nombre de stations a été plafonné. */
+  tronque: boolean;
+}
+
+/** Réponse de la route /api/trajet. */
+export interface ReponseTrajet {
+  /** Tracé simplifié [lon, lat][]. */
+  trace: [number, number][];
+  distanceKm: number;
+  dureeMin: number;
+  /** "osrm" si l'itinéraire routier a été calculé, "ligne-droite" sinon (repli). */
+  source: "osrm" | "ligne-droite";
+  stations: (Station & { distanceTraceKm: number; positionKm: number })[];
+  recupereLe: string;
+}

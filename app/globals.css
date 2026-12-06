@@ -1,26 +1,182 @@
 @import "tailwindcss";
 
+/* Thème piloté par l'attribut data-theme sur <html> (voir app/layout.tsx). */
+@custom-variant dark (&:where([data-theme="sombre"], [data-theme="sombre"] *));
+
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
+  /* Thème clair */
+  --fond: #f3f5f9;
+  --fond-2: #e8ecf3;
+  --surface: rgb(255 255 255 / 0.78);
+  --surface-forte: #ffffff;
+  --bordure: rgb(15 23 42 / 0.09);
+  --texte: #0b1220;
+  --texte-2: #475569;
+  --texte-3: #64748b;
+  --ombre: 0 10px 30px -12px rgb(15 23 42 / 0.25), 0 2px 6px -2px rgb(15 23 42 / 0.08);
+  color-scheme: light;
+}
+
+[data-theme="sombre"] {
+  --fond: #05070d;
+  --fond-2: #0b1120;
+  --surface: rgb(17 24 39 / 0.72);
+  --surface-forte: #0e1524;
+  --bordure: rgb(255 255 255 / 0.08);
+  --texte: #f1f5f9;
+  --texte-2: #a3b1c6;
+  --texte-3: #8592a6;
+  --ombre: 0 18px 40px -16px rgb(0 0 0 / 0.7), 0 2px 8px -2px rgb(0 0 0 / 0.4);
+  color-scheme: dark;
 }
 
 @theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+  --font-sans: "Inter Variable", "Inter", ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --color-fond: var(--fond);
+  --color-fond-2: var(--fond-2);
+  --color-surface: var(--surface);
+  --color-surface-forte: var(--surface-forte);
+  --color-bordure: var(--bordure);
+  --color-texte: var(--texte);
+  --color-texte-2: var(--texte-2);
+  --color-texte-3: var(--texte-3);
+  /* Niveaux de prix : teintes foncées pour garder un contraste AA avec du texte blanc. */
+  --color-bon: #15803d;
+  --color-moyen: #b45309;
+  --color-cher: #b91c1c;
+  --color-aurore-1: #1e3a8a;
+  --color-aurore-2: #0f766e;
+  --color-aurore-3: #15803d;
+  --radius-carte: 24px;
+  --shadow-douce: var(--ombre);
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
-}
-
+html,
 body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  background: var(--fond);
+  color: var(--texte);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  -webkit-tap-highlight-color: transparent;
 }
+
+/* Les tailles de texte suivent les réglages du système (rem) : pas de taille figée en px sur le corps. */
+body {
+  font-size: 1rem;
+  overscroll-behavior: none;
+}
+
+@utility verre {
+  background: var(--surface);
+  backdrop-filter: blur(20px) saturate(160%);
+  -webkit-backdrop-filter: blur(20px) saturate(160%);
+  border: 1px solid var(--bordure);
+}
+
+@utility degrade-aurore {
+  background-image: linear-gradient(120deg, var(--color-aurore-1) 0%, var(--color-aurore-2) 55%, var(--color-aurore-3) 100%);
+}
+
+@utility texte-aurore {
+  background-image: linear-gradient(100deg, #60a5fa 0%, #2dd4bf 50%, #4ade80 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+@utility chiffres {
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum" 1, "cv11" 1;
+}
+
+/* Lueur « aurore » discrète en fond d'écran */
+.lueur-aurore {
+  background:
+    radial-gradient(60% 40% at 10% 0%, rgb(30 58 138 / 0.35), transparent 70%),
+    radial-gradient(50% 35% at 90% 10%, rgb(13 148 136 / 0.22), transparent 70%),
+    radial-gradient(40% 30% at 50% 100%, rgb(22 163 74 / 0.12), transparent 70%);
+}
+
+/* Squelettes de chargement */
+.squelette {
+  background: linear-gradient(90deg, var(--bordure) 0%, rgb(148 163 184 / 0.18) 50%, var(--bordure) 100%);
+  background-size: 200% 100%;
+  animation: reflet 1.4s ease-in-out infinite;
+}
+@keyframes reflet {
+  from { background-position: 200% 0; }
+  to { background-position: -200% 0; }
+}
+
+/* Pastilles de prix sur la carte (éléments DOM créés par MapLibre) */
+.pastille {
+  font: 700 0.8125rem/1 var(--font-sans);
+  font-variant-numeric: tabular-nums;
+  color: #fff;
+  padding: 6px 9px;
+  border-radius: 999px;
+  border: 2px solid rgb(255 255 255 / 0.9);
+  box-shadow: 0 6px 16px -6px rgb(0 0 0 / 0.55);
+  cursor: pointer;
+  transition: transform 0.18s cubic-bezier(0.2, 0.9, 0.3, 1.3), box-shadow 0.18s;
+  white-space: nowrap;
+}
+.pastille::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  bottom: -6px;
+  width: 8px;
+  height: 8px;
+  background: inherit;
+  border-right: 2px solid rgb(255 255 255 / 0.9);
+  border-bottom: 2px solid rgb(255 255 255 / 0.9);
+  transform: translateX(-50%) rotate(45deg);
+}
+.pastille { position: relative; }
+.pastille-bon { background: var(--color-bon); }
+.pastille-moyen { background: var(--color-moyen); }
+.pastille-cher { background: var(--color-cher); }
+.pastille-inconnu { background: #475569; }
+.pastille:hover,
+.pastille-active {
+  transform: scale(1.15) translateY(-2px);
+  z-index: 5;
+  box-shadow: 0 10px 22px -6px rgb(0 0 0 / 0.6), 0 0 0 4px rgb(45 212 191 / 0.45);
+}
+
+.point-position {
+  width: 18px;
+  height: 18px;
+  border-radius: 999px;
+  background: #3b82f6;
+  border: 3px solid #fff;
+  box-shadow: 0 0 0 0 rgb(59 130 246 / 0.5);
+  animation: pulsation 2s infinite;
+}
+@keyframes pulsation {
+  70% { box-shadow: 0 0 0 16px rgb(59 130 246 / 0); }
+  100% { box-shadow: 0 0 0 0 rgb(59 130 246 / 0); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .squelette, .point-position { animation: none; }
+  .pastille { transition: none; }
+}
+
+/* Attribution MapLibre plus discrète */
+.maplibregl-ctrl-attrib {
+  font-size: 0.6875rem;
+  background: var(--surface) !important;
+  color: var(--texte-2);
+  border-radius: 12px 0 0 0;
+}
+.maplibregl-ctrl-attrib a { color: var(--texte-2) !important; }
+
+:focus-visible {
+  outline: 3px solid #2dd4bf;
+  outline-offset: 2px;
+}
+
+.sans-barre::-webkit-scrollbar { display: none; }
+.sans-barre { scrollbar-width: none; }
