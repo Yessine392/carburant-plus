@@ -33,6 +33,8 @@ export interface ProprietesCarte {
   marges: { top: number; bottom: number; left: number; right: number };
   /** Change de valeur quand il faut recadrer la carte sur les résultats. */
   cleCadrage: number;
+  /** Appelé quand l'utilisateur déplace la carte à la main (nouveau centre). */
+  onDeplacement?: (centre: Position) => void;
 }
 
 export default function Carte(props: ProprietesCarte) {
@@ -65,7 +67,14 @@ export default function Carte(props: ProprietesCarte) {
     });
     m.touchZoomRotate.disableRotation();
     // Après chaque déplacement ou zoom, on recalcule quelles pastilles afficher en entier.
-    m.on("moveend", () => desencombrer(m, marqueurs.current, dernier.current.selection));
+    m.on("moveend", (e) => {
+      desencombrer(m, marqueurs.current, dernier.current.selection);
+      // Déplacement fait par l'utilisateur (et non par un recadrage automatique).
+      if ((e as { originalEvent?: Event }).originalEvent) {
+        const c = m.getCenter();
+        dernier.current.onDeplacement?.({ lat: c.lat, lon: c.lng });
+      }
+    });
     // Fond de carte injoignable (hors ligne…) : on le signale, la liste reste utilisable.
     m.on("error", (e) => {
       if (/style|tiles|Failed to fetch/i.test(String(e.error?.message))) setIndisponible(true);

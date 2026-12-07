@@ -34,6 +34,8 @@ export interface Station {
   services: string[];
   horaires: HoraireJour[];
   carburants: Record<CodeCarburant, PrixCarburant>;
+  /** Enseigne retrouvée dans OpenStreetMap (absente du jeu de données officiel). */
+  enseigne?: string | null;
 }
 
 /** Station enrichie côté interface (distance, détour, score). */
@@ -72,6 +74,19 @@ export interface ReponseTrajet {
   dureeMin: number;
   /** "osrm" si l'itinéraire routier a été calculé, "ligne-droite" sinon (repli). */
   source: "osrm" | "ligne-droite";
-  stations: (Station & { distanceTraceKm: number; positionKm: number })[];
+  stations: StationTrajet[];
   recupereLe: string;
+}
+
+/** Station le long d'un itinéraire. */
+export interface StationTrajet extends Station {
+  /** Distance à vol d'oiseau jusqu'au tracé (km). */
+  distanceTraceKm: number;
+  /** Position le long du trajet depuis le départ (km). */
+  positionKm: number;
+  /** Détour réel par la route (minutes / km), calculé pour les stations les moins chères. */
+  detourMin?: number;
+  detourKm?: number;
+  /** Vrai si le détour vient du calcul routier (sinon estimation). */
+  detourReel?: boolean;
 }

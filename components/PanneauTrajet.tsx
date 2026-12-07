@@ -1,6 +1,6 @@
 "use client";
 // Saisie du trajet : départ, arrivée et écart maximal autour de l'itinéraire.
-import { ArrowDownUp, Route } from "lucide-react";
+import { ArrowDownUp, Fuel, Route } from "lucide-react";
 import type { Position } from "@/lib/types";
 import { RechercheLieu } from "./RechercheLieu";
 
@@ -17,7 +17,11 @@ export function PanneauTrajet({
   onInverser,
   onChercher,
   enCours,
+  autonomie,
+  onAutonomie,
 }: {
+  autonomie: number | null;
+  onAutonomie: (km: number | null) => void;
   depart: Position | null;
   arrivee: Position | null;
   couloir: number;
@@ -75,6 +79,34 @@ export function PanneauTrajet({
           ))}
         </div>
       </fieldset>
+      <div className="flex items-center gap-3">
+        <label htmlFor="autonomie" className="flex min-w-0 flex-1 items-center gap-2 text-sm font-semibold text-texte-2">
+          <Fuel aria-hidden className="size-4 shrink-0" />
+          <span>
+            Autonomie restante <span className="font-normal text-texte-3">(facultatif)</span>
+          </span>
+        </label>
+        <div className="relative w-28 shrink-0">
+          <input
+            id="autonomie"
+            type="number"
+            inputMode="numeric"
+            min={10}
+            max={2000}
+            step={10}
+            placeholder="—"
+            defaultValue={autonomie ?? ""}
+            onChange={(e) => {
+              const v = Number(e.target.value);
+              onAutonomie(e.target.value && v >= 10 && v <= 2000 ? v : null);
+            }}
+            className="chiffres min-h-11 w-full rounded-2xl border border-bordure bg-surface-forte pr-10 pl-3 text-right font-semibold"
+          />
+          <span aria-hidden className="pointer-events-none absolute top-1/2 right-3 -translate-y-1/2 text-sm text-texte-3">
+            km
+          </span>
+        </div>
+      </div>
       <button
         type="submit"
         disabled={!depart || !arrivee || enCours}

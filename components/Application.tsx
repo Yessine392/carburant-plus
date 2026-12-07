@@ -5,6 +5,7 @@ import {
   ArrowDownWideNarrow,
   ChevronDown,
   CloudOff,
+  Fuel,
   Heart,
   LocateFixed,
   LocateOff,
@@ -14,15 +15,19 @@ import {
   Route,
   Search,
   Settings2,
+  SlidersHorizontal,
   TriangleAlert,
   WifiOff,
 } from "lucide-react";
 import { AnimatePresence, LayoutGroup, MotionConfig, motion } from "motion/react";
 import dynamic from "next/dynamic";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { infoCarburant } from "@/lib/carburants";
-import { chargerStations, chargerStationsParIds, chargerTrajet, demanderPosition, ErreurReseau } from "@/lib/client";
+import { chargerStations, chargerStationsParIds, chargerTendance, chargerTrajet, demanderPosition, ErreurReseau } from "@/lib/client";
+import { departementDepuisCp, type ReponseTendance } from "@/lib/tendance";
 import { echellePrix } from "@/lib/couleurs";
+import { planifierArret } from "@/lib/autonomie";
+import { filtrerStations, nombreFiltresActifs } from "@/lib/filtres";
 import { euros, moyenne, prixLitre } from "@/lib/economie";
 import { distanceKm, estimerDetour } from "@/lib/geo";
 import { useEnLigne, useMediaQuery, useThemeEffectif } from "@/lib/hooks";
@@ -30,6 +35,7 @@ import { vibrer } from "@/lib/navigation";
 import {
   derniersResultats,
   type Favori,
+  FILTRES_DEFAUT,
   memoriserResultats,
   type Preferences,
   PREFERENCES_DEFAUT,
@@ -39,6 +45,7 @@ import { prixDisponible, trierStations } from "@/lib/tri";
 import type { ModeTri, Position, ReponseStations, ReponseTrajet, Station, StationAffichee } from "@/lib/types";
 import { BottomSheet, type PositionPanneau } from "./BottomSheet";
 import { CarteStation, km } from "./CarteStation";
+import { CarteTendance } from "./CarteTendance";
 import { AccueilPremierLancement } from "./ChoixCarburant";
 import { MessageEtat, Squelettes } from "./Etats";
 import { FicheStation } from "./FicheStation";
@@ -48,6 +55,7 @@ import { PanneauTrajet } from "./PanneauTrajet";
 import { PiedDePage } from "./PiedDePage";
 import { RechercheLieu } from "./RechercheLieu";
 import { Reglages } from "./Reglages";
+import { ReglageFiltres } from "./ReglageFiltres";
 
 // La carte (MapLibre, ~250 ko) est chargée à part, après le premier affichage.
 const Carte = dynamic(() => import("./Carte"), {
@@ -78,6 +86,7 @@ export function Application({ modeInitial = "autour" }: { modeInitial?: Mode }) 
   const grandEcran = useMediaQuery("(min-width: 1024px)");
   const enLigne = useEnLigne();
   const carburant = prefs.carburant ?? "gazole";
+  const filtres = useMemo(() => ({ ...FILTRES_DEFAUT, ...prefs.filtres }), [prefs.filtres]);
 
   // --- Recherche autour d'un point ---
   const [mode, setMode] = useState<Mode>(modeInitial);
@@ -87,6 +96,15 @@ export function Application({ modeInitial = "autour" }: { modeInitial?: Mode }) 
   const [etat, setEtat] = useState<EtatChargement>("repos");
   const [erreur, setErreur] = useState<string | null>(null);
   const [essai, setEssai] = useState(0);
+  // Derniers résultats mémorisés : affichés dès l'ouverture, en attendant la position et les prix à jour.
+  const [apercu] = useState(() => {
+    if (typeof window === "undefined") return null;
+    const m = derniersResultats<ReponseStations & { position: Position }>();
+    return m?.donnees?.stations?.length && m.donnees.position ? m : null;
+  });
+  // Centre de la carte après un déplacement manuel (bouton « Chercher dans cette zone »).
+  const [centreCarte, setCentreCarte] = useState<Position | null>(null);
+  const sansRecadrage = useRef(false);
 
   // --- Mode trajet ---
   const [depart, setDepart] = useState<Position | null>(null);
@@ -101,7 +119,7 @@ export function Application({ modeInitial = "autour" }: { modeInitial?: Mode }) 
   const [selection, setSelection] = useState<string | null>(null);
   const [stationExterne, setStationExterne] = useState<Station | null>(null);
   const [panneau, setPanneau] = useState<PositionPanneau>("milieu");
-  const [modale, setModale] = useState<null | "reglages" | "recherche">(null);
+  const [modale, setModale] = useState<null | "reglages" | "recherche" | "filtres">(null);
   const [cleCadrage, setCleCadrage] = useState(0);
 
   // Service worker (hors ligne + installation), uniquement en production.
@@ -151,12 +169,18 @@ export function Application({ modeInitial = "autour" }: { modeInitial?: Mode }) 
       setCleCadrage((n) => n + 1);
       return p;
     } catch {
+      // Sans position, on repart de la dernière recherche si elle existe.
+      if (apercu) {
+        setPosition({ ...apercu.donnees.position, libelle: apercu.donnees.position.libelle ?? "Dernière recherche" });
+        setEtatPosition("ok");
+        return null;
+      }
       setEtatPosition("refusee");
       // Sur mobile, on déplie le panneau pour que le message et ses actions soient visibles.
       setPanneau("plein");
       return null;
     }
-  }, []);
+  }, [apercu]);
 
   // Première demande de position, une fois le carburant connu.
   useEffect(() => {
@@ -178,7 +202,9 @@ export function Application({ modeInitial = "autour" }: { modeInitial?: Mode }) 
       .then((r) => {
         setDonnees(r);
         setEtat("ok");
-        setCleCadrage((n) => n + 1);
+        // Après « Chercher dans cette zone », la carte reste où l'utilisateur l'a placée.
+        if (!sansRecadrage.current) setCleCadrage((n) => n + 1);
+        sansRecadrage.current = false;
         memoriserResultats(cle, { ...r, position });
       })
       .catch((e: Error) => {
@@ -229,27 +255,68 @@ export function Application({ modeInitial = "autour" }: { modeInitial?: Mode }) 
   }, [couloir, prefs.carburant, depart, arrivee]);
 
   // --- Données dérivées ---
-  const stationsZone: StationListe[] = useMemo(() => {
+  // Aperçu : derniers résultats du même carburant, tant que les nouveaux ne sont pas arrivés.
+  const apercuActif = !!(mode === "autour" && !donnees && apercu?.cle.endsWith(`,${carburant}`));
+  const donneesVues = donnees ?? (apercuActif ? apercu!.donnees : null);
+  const positionVue = donnees ? position : apercuActif ? (position ?? apercu!.donnees.position) : position;
+
+  const stationsBrutes: StationListe[] = useMemo(() => {
     if (mode === "trajet") {
-      return (trajet?.stations ?? []).map((s) => ({ ...s, distanceKm: s.distanceTraceKm, ...estimerDetour(s.distanceTraceKm) }));
+      return (trajet?.stations ?? []).map((s) => ({
+        ...s,
+        distanceKm: s.distanceTraceKm,
+        ...(s.detourMin != null && s.detourKm != null
+          ? { detourMin: s.detourMin, detourKm: s.detourKm }
+          : estimerDetour(s.distanceTraceKm)),
+      }));
     }
-    if (!donnees || !position) return [];
-    return donnees.stations
+    if (!donneesVues || !positionVue) return [];
+    return donneesVues.stations
       .map((s) => {
-        const d = distanceKm(position, s);
+        const d = distanceKm(positionVue, s);
         // Pour le compromis, on compte l'aller-retour depuis votre position.
         return { ...s, distanceKm: d, ...estimerDetour(d) };
       })
       .filter((s) => s.distanceKm <= prefs.rayonKm);
-  }, [mode, trajet, donnees, position, prefs.rayonKm]);
+  }, [mode, trajet, donneesVues, positionVue, prefs.rayonKm]);
+  // Département de la station la plus proche, pour la tendance locale.
+  const departement = useMemo(() => {
+    if (mode !== "autour" || !stationsBrutes.length) return null;
+    const proche = stationsBrutes.reduce((a, b) => (b.distanceKm < a.distanceKm ? b : a));
+    return departementDepuisCp(proche.cp);
+  }, [mode, stationsBrutes]);
+  const [tendance, setTendance] = useState<ReponseTendance | null>(null);
+  useEffect(() => {
+    if (!prefs.carburant) return;
+    const ctrl = new AbortController();
+    chargerTendance(prefs.carburant, departement, ctrl.signal)
+      .then(setTendance)
+      .catch(() => {});
+    return () => ctrl.abort();
+  }, [prefs.carburant, departement]);
 
-  const triees = useMemo(
-    () => trierStations(stationsZone, carburant, prefs.tri, { volume: prefs.volume }),
-    [stationsZone, carburant, prefs.tri, prefs.volume],
+  const stationsZone = useMemo(
+    () => filtrerStations(stationsBrutes, carburant, filtres),
+    [stationsBrutes, carburant, filtres],
   );
+
+
+  const plan = useMemo(
+    () =>
+      mode === "trajet" && trajet && prefs.autonomieKm
+        ? planifierArret(stationsZone, carburant, prefs.autonomieKm, trajet.distanceKm, { volume: prefs.volume })
+        : null,
+    [mode, trajet, stationsZone, carburant, prefs.autonomieKm, prefs.volume],
+  );
+  const triees = useMemo(() => {
+    const liste = trierStations(stationsZone, carburant, prefs.tri, { volume: prefs.volume });
+    // L'arrêt conseillé (mode trajet avec autonomie) passe en tête de liste.
+    const arret = plan?.arretId ? liste.find((s) => s.id === plan.arretId) : undefined;
+    return arret ? [arret, ...liste.filter((s) => s !== arret)] : liste;
+  }, [stationsZone, carburant, prefs.tri, prefs.volume, plan]);
   const prixZone = useMemo(
-    () => stationsZone.map((s) => prixDisponible(s, carburant)).filter((p): p is number => p !== null),
-    [stationsZone, carburant],
+    () => stationsBrutes.map((s) => prixDisponible(s, carburant)).filter((p): p is number => p !== null),
+    [stationsBrutes, carburant],
   );
   const moyenneZone = useMemo(() => moyenne(prixZone), [prixZone]);
   const niveau = useMemo(() => echellePrix(prixZone), [prixZone]);
@@ -302,7 +369,10 @@ export function Application({ modeInitial = "autour" }: { modeInitial?: Mode }) 
   if (!prefs.carburant) return <AccueilPremierLancement onChoix={(c) => majPrefs({ carburant: c })} />;
 
   const info = infoCarburant(carburant);
-  const etatCourant = mode === "autour" ? etat : etatTrajet;
+  const nbFiltres = nombreFiltresActifs(filtres);
+  const filtresMasquent = stationsBrutes.length > 0 && stationsZone.length === 0;
+  const etatListe: EtatChargement = apercuActif ? "ok" : mode === "autour" ? etat : etatTrajet;
+  const etatCourant = etatListe;
   const horsLigne = mode === "autour" ? donnees?.horsLigne : trajet?.horsLigne;
   const recupereLe = mode === "autour" ? donnees?.recupereLe : trajet?.recupereLe;
 
@@ -347,13 +417,15 @@ export function Application({ modeInitial = "autour" }: { modeInitial?: Mode }) 
           }}
           onChercher={chercherTrajet}
           enCours={etatTrajet === "chargement"}
+          autonomie={prefs.autonomieKm ?? null}
+          onAutonomie={(autonomieKm) => majPrefs({ autonomieKm })}
         />
       ) : (
         <div className="flex items-end justify-between gap-3 px-4">
           <div className="min-w-0">
             <p className="flex items-center gap-1.5 text-sm text-texte-2">
               <MapPin aria-hidden className="size-4 shrink-0" />
-              <span className="truncate">{position?.libelle ?? "Choisissez un lieu"}</span>
+              <span className="truncate">{positionVue?.libelle ?? "Choisissez un lieu"}</span>
             </p>
             <h1 className="text-xl font-bold tracking-tight" aria-live="polite">
               {etat === "chargement"
@@ -372,7 +444,7 @@ export function Application({ modeInitial = "autour" }: { modeInitial?: Mode }) 
         </div>
       )}
 
-      {mode === "autour" && position && (
+      {mode === "autour" && positionVue && (
         <div className="flex gap-2 px-4" role="group" aria-label="Rayon de recherche">
           {RAYONS.map((r) => (
             <button
@@ -393,7 +465,7 @@ export function Application({ modeInitial = "autour" }: { modeInitial?: Mode }) 
         </div>
       )}
 
-      {(mode === "trajet" ? trajet : position) && (
+      {(mode === "trajet" ? trajet : positionVue) && (
       <div className="flex items-center gap-2 px-4">
         <ArrowDownWideNarrow aria-hidden className="size-4 shrink-0 text-texte-3" />
         <div role="radiogroup" aria-label="Trier par" className="grid flex-1 grid-cols-3 rounded-full border border-bordure p-0.5">
@@ -417,7 +489,29 @@ export function Application({ modeInitial = "autour" }: { modeInitial?: Mode }) 
             </button>
           ))}
         </div>
+        <button
+          type="button"
+          onClick={() => setModale("filtres")}
+          aria-label={`Filtres${nbFiltres ? ` (${nbFiltres} actif${nbFiltres > 1 ? "s" : ""})` : ""}`}
+          className={`relative grid size-10 shrink-0 place-items-center rounded-full border ${
+            nbFiltres ? "border-transparent degrade-aurore text-white" : "border-bordure text-texte-2"
+          }`}
+        >
+          <SlidersHorizontal aria-hidden className="size-4" />
+          {nbFiltres > 0 && (
+            <span className="chiffres absolute -top-1 -right-1 grid size-5 place-items-center rounded-full bg-texte text-[0.6875rem] font-bold text-fond">
+              {nbFiltres}
+            </span>
+          )}
+        </button>
       </div>
+      )}
+
+      {apercuActif && apercu && (
+        <p role="status" className="mx-4 flex items-center gap-2 rounded-2xl bg-surface-forte px-3 py-2 text-sm text-texte-2">
+          <RefreshCw aria-hidden className="size-4 shrink-0 animate-spin motion-reduce:animate-none" />
+          Dernière recherche ({dateCourte(apercu.donnees.recupereLe)}), mise à jour en cours…
+        </p>
       )}
 
       {horsLigne && recupereLe && (
@@ -430,6 +524,16 @@ export function Application({ modeInitial = "autour" }: { modeInitial?: Mode }) 
         <p className="chiffres px-4 text-sm text-texte-2">
           {moyenneZone !== null && `Moyenne ${prixLitre(moyenneZone)} € · `}
           {Math.round(trajet.distanceKm)} km · {Math.floor(trajet.dureeMin / 60)} h {String(Math.round(trajet.dureeMin % 60)).padStart(2, "0")}
+          {plan && (
+            <span className="mt-1 flex items-center gap-1.5 font-medium text-texte">
+              <Fuel aria-hidden className="size-4 shrink-0" />
+              {plan.suffisante
+                ? `Autonomie suffisante (${prefs.autonomieKm} km) : faites le plein où c'est le moins cher.`
+                : plan.arretId
+                  ? `Faites le plein avant le km ${Math.round(plan.limiteKm)} : arrêt conseillé signalé ci-dessous.`
+                  : `Aucune station avant le km ${Math.round(plan.limiteKm)} : élargissez l'écart autour de l'itinéraire.`}
+            </span>
+          )}
           {trajet.source === "ligne-droite" && (
             <span className="mt-1 flex items-center gap-1.5 text-amber-700 dark:text-amber-300">
               <TriangleAlert aria-hidden className="size-4" /> Itinéraire routier indisponible : estimation en ligne droite.
@@ -469,7 +573,11 @@ export function Application({ modeInitial = "autour" }: { modeInitial?: Mode }) 
         </section>
       )}
 
-      {mode === "autour" && etatPosition === "demande" && !position && (
+      {mode === "autour" && tendance && tendance.carburant === carburant && positionVue && (
+        <CarteTendance donnees={tendance} />
+      )}
+
+      {mode === "autour" && etatPosition === "demande" && !positionVue && (
         <MessageEtat
           icone={LocateFixed}
           titre="Recherche de votre position…"
@@ -477,7 +585,7 @@ export function Application({ modeInitial = "autour" }: { modeInitial?: Mode }) 
           actions={[{ libelle: "Chercher un lieu", icone: Search, onClick: () => setModale("recherche") }]}
         />
       )}
-      {mode === "autour" && etatPosition === "refusee" && !position && (
+      {mode === "autour" && etatPosition === "refusee" && !positionVue && (
         <MessageEtat
           icone={LocateOff}
           titre="Position non disponible"
@@ -506,7 +614,18 @@ export function Application({ modeInitial = "autour" }: { modeInitial?: Mode }) 
           ]}
         />
       )}
-      {etatCourant === "ok" && triees.length === 0 && (
+      {etatCourant === "ok" && filtresMasquent && (
+        <MessageEtat
+          icone={SlidersHorizontal}
+          titre="Aucune station ne correspond aux filtres"
+          texte={`${stationsBrutes.length} station${stationsBrutes.length > 1 ? "s" : ""} masquée${stationsBrutes.length > 1 ? "s" : ""} par vos filtres.`}
+          actions={[
+            { libelle: "Retirer les filtres", onClick: () => majPrefs({ filtres: FILTRES_DEFAUT }) },
+            { libelle: "Modifier", onClick: () => setModale("filtres"), secondaire: true },
+          ]}
+        />
+      )}
+      {etatCourant === "ok" && triees.length === 0 && !filtresMasquent && (
         <MessageEtat
           icone={MapPin}
           titre="Aucune station trouvée"
@@ -544,6 +663,7 @@ export function Application({ modeInitial = "autour" }: { modeInitial?: Mode }) 
               active={s.id === selection}
               favori={favoris.some((f) => f.id === s.id)}
               modeTrajet={mode === "trajet"}
+              mention={plan?.arretId === s.id ? "Arrêt conseillé" : undefined}
               onOuvrir={() => ouvrir(s.id)}
             />
           ))}
@@ -644,7 +764,7 @@ export function Application({ modeInitial = "autour" }: { modeInitial?: Mode }) 
       stations={triees}
       carburant={carburant}
       niveau={niveau}
-      position={mode === "autour" ? position : null}
+      position={mode === "autour" ? positionVue : null}
       trace={mode === "trajet" ? (trajet?.trace ?? null) : null}
       selection={selection}
       onSelection={ouvrir}
@@ -655,13 +775,52 @@ export function Application({ modeInitial = "autour" }: { modeInitial?: Mode }) 
           : { top: 90, bottom: Math.round((typeof window !== "undefined" ? window.innerHeight : 800) * 0.5) + 20, left: 40, right: 40 }
       }
       cleCadrage={cleCadrage}
+      onDeplacement={setCentreCarte}
     />
+  );
+
+  // « Chercher dans cette zone » : proposé quand la carte a été éloignée du point de recherche.
+  const zoneEloignee =
+    mode === "autour" &&
+    centreCarte !== null &&
+    (!positionVue || distanceKm(centreCarte, positionVue) > Math.max(1, prefs.rayonKm * 0.4));
+  const boutonZone = (
+    <AnimatePresence>
+      {zoneEloignee && (
+        <motion.button
+          key="zone"
+          type="button"
+          initial={{ opacity: 0, y: -8 }}
+          animate={{ opacity: 1, y: 0 }}
+          exit={{ opacity: 0, y: -8 }}
+          onClick={() => {
+            vibrer();
+            sansRecadrage.current = true;
+            setSelection(null);
+            setPosition({ ...centreCarte!, libelle: "Zone de la carte" });
+            setEtatPosition("ok");
+            setCentreCarte(null);
+          }}
+          className="verre absolute left-1/2 z-20 flex min-h-11 -translate-x-1/2 items-center gap-2 rounded-full px-4 whitespace-nowrap text-sm font-semibold shadow-douce"
+          style={{ top: grandEcran ? 20 : "calc(max(env(safe-area-inset-top), 0.75rem) + 3.5rem)" }}
+        >
+          <Search aria-hidden className="size-4" /> Chercher dans cette zone
+        </motion.button>
+      )}
+    </AnimatePresence>
   );
 
   const modales = (
     <>
       <Modale ouverte={modale === "reglages"} titre="Réglages" onFermer={() => setModale(null)}>
         <Reglages prefs={prefs} onChange={majPrefs} />
+      </Modale>
+      <Modale ouverte={modale === "filtres"} titre="Filtres" onFermer={() => setModale(null)}>
+        <ReglageFiltres
+          filtres={filtres}
+          onChange={(f) => majPrefs({ filtres: { ...filtres, ...f } })}
+          resultat={`${stationsZone.length} station${stationsZone.length > 1 ? "s" : ""} sur ${stationsBrutes.length}`}
+        />
       </Modale>
       <Modale ouverte={modale === "recherche"} titre="Chercher un lieu" onFermer={() => setModale(null)}>
         <RechercheLieu
@@ -726,7 +885,10 @@ export function Application({ modeInitial = "autour" }: { modeInitial?: Mode }) 
                 )}
               </AnimatePresence>
             </aside>
-            <main className="relative">{carte}</main>
+            <main className="relative">
+              {carte}
+              {boutonZone}
+            </main>
           </div>
           {modales}
         </LayoutGroup>
@@ -742,6 +904,8 @@ export function Application({ modeInitial = "autour" }: { modeInitial?: Mode }) 
           <div className="absolute inset-0" aria-hidden={panneau === "plein" ? true : undefined}>
             {carte}
           </div>
+
+          {boutonZone}
 
           <header className="absolute inset-x-0 top-0 z-10 flex items-center justify-between gap-2 px-3 pt-[max(env(safe-area-inset-top),0.75rem)]">
             {boutonCarburant}

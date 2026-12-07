@@ -9,12 +9,17 @@ import { cacheLife } from "next/cache";
 import { CODES_CARBURANTS } from "./carburants";
 import { distanceAuTrace, echantillonner, ligneDroite, longueurTrace, versPositions } from "./geo";
 import { geocodageDemo, modeDemo, stationsDemo } from "./demo";
-import type { CodeCarburant, HoraireJour, Position, ReponseStations, ReponseTrajet, Station } from "./types";
+import enseignes from "@/donnees/enseignes.json";
+import type { CodeCarburant, HoraireJour, Position, ReponseStations, ReponseTrajet, Station, StationTrajet } from "./types";
 
 const BASE_ODS =
   "https://data.economie.gouv.fr/api/explore/v2.1/catalog/datasets/prix-des-carburants-en-france-flux-instantane-v2/records";
 const URL_GEOCODAGE = "https://data.geopf.fr/geocodage/search";
 const URL_OSRM = "https://router.project-osrm.org/route/v1/driving";
+const URL_OSRM_TABLE = "https://router.project-osrm.org/table/v1/driving";
+/** Nombre de stations (les moins chères) dont on calcule le détour réel par la route. */
+const DETOURS_REELS = 40;
+const ENSEIGNES = enseignes as Record<string, string>;
 const USER_AGENT = "CarburantPlus/1.0 (application libre Code Commun)";
 
 /** L'API Opendatasoft renvoie au plus 100 enregistrements par page. */
@@ -127,6 +132,7 @@ export function normaliserStation(r: EnregistrementBrut): Station | null {
     services: Array.isArray(r.services_service) ? (r.services_service as string[]) : [],
     horaires: lireHoraires(r.horaires),
     carburants,
+    enseigne: ENSEIGNES[String(r.id)] ?? null,
   };
 }
 
@@ -268,6 +274,36 @@ async function itineraireOSRM(depart: Position, arrivee: Position) {
 }
 
 /**
+ * Détour réel par la route pour chaque station : temps (départ → station → arrivée)
+ * moins temps du trajet direct. Le sens de circulation est pris en compte : une
+ * station d'autoroute située de l'autre côté donne naturellement un grand détour.
+ * Une seule requête « table » OSRM pour toutes les stations.
+ */
+async function detoursOSRM(depart: Position, arrivee: Position, stations: Position[], direct: { dureeMin: number; distanceKm: number }) {
+  const pts = [depart, ...stations, arrivee].map((p) => `${p.lon.toFixed(5)},${p.lat.toFixed(5)}`).join(";");
+  const n = stations.length;
+  const sources = Array.from({ length: n + 1 }, (_, i) => i).join(";");
+  const destinations = Array.from({ length: n + 1 }, (_, i) => i + 1).join(";");
+  const url = `${URL_OSRM_TABLE}/${pts}?sources=${sources}&destinations=${destinations}&annotations=duration,distance`;
+  const rep = await fetch(url, { headers: { "User-Agent": USER_AGENT }, signal: AbortSignal.timeout(7000) });
+  if (!rep.ok) throw new Error(`OSRM table ${rep.status}`);
+  const json = (await rep.json()) as { code: string; durations?: (number | null)[][]; distances?: (number | null)[][] };
+  if (json.code !== "Ok" || !json.durations || !json.distances) throw new Error(`OSRM table ${json.code}`);
+  const { durations: t, distances: d } = json;
+  return stations.map((_, i) => {
+    const aller = t[0][i];
+    const retour = t[i + 1][n];
+    const dAller = d[0][i];
+    const dRetour = d[i + 1][n];
+    if (aller == null || retour == null || dAller == null || dRetour == null) return null;
+    return {
+      detourMin: Math.max(0, (aller + retour) / 60 - direct.dureeMin),
+      detourKm: Math.max(0, (dAller + dRetour) / 1000 - direct.distanceKm),
+    };
+  });
+}
+
+/**
  * Calcule l'itinéraire puis cherche les stations les moins chères à moins de
  * `couloirKm` du tracé. Si OSRM ne répond pas, on se replie sur une ligne droite
  * et un couloir élargi.
@@ -305,12 +341,26 @@ export async function stationsSurTrajet(
   const { enregistrements } = modeDemo()
     ? { enregistrements: cercles.flatMap((c, i) => (i % 3 === 0 ? stationsDemo(c, couloir * 2, 6) : [])) }
     : await toutesLesPages({ where, order_by: `${carburant}_prix asc` }, 200);
-  const stations = normaliserTout(enregistrements)
+  const stations: StationTrajet[] = normaliserTout(enregistrements)
     .map((s) => {
       const { distance, positionKm } = distanceAuTrace(s, positions);
       return { ...s, distanceTraceKm: distance, positionKm };
     })
     .filter((s) => s.distanceTraceKm <= couloir);
+
+  // Détour réel pour les stations les moins chères (déjà triées par prix croissant).
+  if (source === "osrm" && !modeDemo() && stations.length) {
+    const candidates = stations.slice(0, DETOURS_REELS);
+    try {
+      const detours = await detoursOSRM(depart, arrivee, candidates, itineraire);
+      candidates.forEach((s, i) => {
+        const d = detours[i];
+        if (d) Object.assign(s, { detourMin: d.detourMin, detourKm: d.detourKm, detourReel: true });
+      });
+    } catch {
+      /* repli : l'interface estime le détour à partir de la distance au tracé */
+    }
+  }
 
   return {
     trace: itineraire.trace,

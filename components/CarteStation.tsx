@@ -5,6 +5,7 @@ import { motion } from "motion/react";
 import type { Niveau } from "@/lib/couleurs";
 import { economiePlein, euros } from "@/lib/economie";
 import { estPerime, libelleFraicheur } from "@/lib/fraicheur";
+import { estOuverte } from "@/lib/horaires";
 import type { CodeCarburant, StationAffichee } from "@/lib/types";
 import { PrixAnime } from "./PrixAnime";
 
@@ -34,9 +35,12 @@ export function CarteStation({
   active,
   favori,
   modeTrajet,
+  mention,
   onOuvrir,
 }: {
-  station: StationAffichee & { positionKm?: number };
+  station: StationAffichee & { positionKm?: number; detourReel?: boolean };
+  /** Badge mis en avant (ex. « Arrêt conseillé »). */
+  mention?: string;
   carburant: CodeCarburant;
   niveau: Niveau;
   moyenne: number | null;
@@ -50,11 +54,14 @@ export function CarteStation({
   const info = s.carburants[carburant];
   const prix = info.rupture ? null : info.prix;
   const perime = estPerime(info.maj);
+  const ouverte = estOuverte(s);
   const economie = prix !== null && moyenne !== null ? economiePlein(prix, moyenne, volume) : null;
 
   const resume = [
     prix !== null ? `${prix.toLocaleString("fr-FR")} euros le litre, ${LIBELLE_NIVEAU[niveau]}` : "en rupture",
-    `${s.adresse}, ${s.ville}`,
+    mention ?? "",
+    [s.enseigne, s.adresse, s.ville].filter(Boolean).join(", "),
+    ouverte === false ? "fermée en ce moment" : "",
     modeTrajet ? `détour d'environ ${minutes(s.detourMin)}` : `à ${km(s.distanceKm)}`,
     economie !== null && economie > 0.05 ? `économie de ${euros(economie)} sur ${volume} litres` : "",
   ]
@@ -97,20 +104,26 @@ export function CarteStation({
         </motion.div>
         <div className="min-w-0 flex-1">
           <p className="flex items-center gap-1.5 truncate font-semibold">
-            {rang === 0 && prix !== null && (
+            {rang === 0 && prix !== null && !mention && (
               <span className="rounded-full degrade-aurore px-2 py-0.5 text-[0.6875rem] font-bold text-white">
                 Top
               </span>
             )}
-            <span className="truncate">{s.adresse || "Adresse non communiquée"}</span>
+            {mention && (
+              <span className="shrink-0 rounded-full bg-emerald-500/15 px-2 py-0.5 text-[0.6875rem] font-bold text-emerald-700 dark:text-emerald-300">
+                {mention}
+              </span>
+            )}
+            <span className="truncate">{s.enseigne || s.adresse || "Adresse non communiquée"}</span>
             {favori && <Heart aria-hidden className="size-3.5 shrink-0 fill-rose-500 text-rose-500" />}
           </p>
           <p className="truncate text-sm text-texte-2">
-            {s.ville}
+            {s.enseigne ? `${s.adresse}, ${s.ville}` : s.ville}
+            {ouverte === false && <span className="font-semibold text-rose-600 dark:text-rose-400"> · Fermée</span>}
             {" · "}
             <span className="chiffres">
               {modeTrajet
-                ? `+${minutes(s.detourMin)} de détour${s.positionKm !== undefined ? ` · km ${Math.round(s.positionKm)}` : ""}`
+                ? `+${minutes(s.detourMin)} de détour${s.detourReel ? "" : " (estimé)"}${s.positionKm !== undefined ? ` · km ${Math.round(s.positionKm)}` : ""}`
                 : km(s.distanceKm)}
             </span>
           </p>

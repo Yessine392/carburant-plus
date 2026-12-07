@@ -183,12 +183,18 @@ export function FicheStation({
 
         <header>
           {favori && <p className="text-xs font-semibold tracking-wide text-rose-500 uppercase">{favori.etiquette}</p>}
-          <h2 className="text-2xl leading-tight font-bold">{s.adresse || "Station"}</h2>
+          <h2 className="text-2xl leading-tight font-bold">{s.enseigne || s.adresse || "Station"}</h2>
           <p className="text-texte-2">
+            {s.enseigne && `${s.adresse}, `}
             {s.cp} {s.ville}
             {s.type === "autoroute" && " · Autoroute"}
             {s.distanceKm !== undefined && <span className="chiffres"> · {km(s.distanceKm)}</span>}
-            {s.detourMin !== undefined && <span className="chiffres"> · détour ≈ {minutes(s.detourMin)}</span>}
+            {s.detourMin !== undefined && (
+              <span className="chiffres">
+                {" "}
+                · détour {(s as { detourReel?: boolean }).detourReel ? "par la route" : "≈"} {minutes(s.detourMin)}
+              </span>
+            )}
           </p>
         </header>
 

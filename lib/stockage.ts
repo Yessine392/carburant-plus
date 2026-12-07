@@ -8,12 +8,28 @@ const PREFIXE = "carburant-plus:";
 
 export type Theme = "systeme" | "sombre" | "clair";
 
+export interface Filtres {
+  /** Masquer les stations fermées à l'heure actuelle. */
+  ouvert: boolean;
+  /** Seulement les stations avec automate 24h/24 (carte bancaire). */
+  automate: boolean;
+  /** Stations d'autoroute : toutes, exclues, ou seulement elles. */
+  autoroute: "toutes" | "sans" | "seulement";
+  /** Masquer les prix non mis à jour depuis plus de 48 h. */
+  recents: boolean;
+}
+
+export const FILTRES_DEFAUT: Filtres = { ouvert: false, automate: false, autoroute: "toutes", recents: false };
+
 export interface Preferences {
   carburant: CodeCarburant | null;
   rayonKm: number;
   tri: ModeTri;
   volume: number;
   theme: Theme;
+  filtres?: Filtres;
+  /** Autonomie restante (km) pour le mode trajet, si renseignée. */
+  autonomieKm?: number | null;
 }
 
 export const PREFERENCES_DEFAUT: Preferences = {
