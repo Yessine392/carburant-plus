@@ -22,7 +22,12 @@ export function Modale({
     const avant = document.activeElement as HTMLElement | null;
     const echap = (e: KeyboardEvent) => e.key === "Escape" && onFermer();
     window.addEventListener("keydown", echap);
-    setTimeout(() => boite.current?.querySelector<HTMLElement>("button, input, a")?.focus(), 50);
+    // Focus sur le champ de saisie s'il y en a un (recherche), sinon sur le premier bouton.
+    setTimeout(() => {
+      const b = boite.current;
+      if (!b || b.contains(document.activeElement)) return;
+      (b.querySelector<HTMLElement>("input:not([type=range]), textarea") ?? b.querySelector<HTMLElement>("button, a"))?.focus();
+    }, 50);
     return () => {
       window.removeEventListener("keydown", echap);
       avant?.focus?.();

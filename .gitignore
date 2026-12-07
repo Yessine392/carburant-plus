@@ -40,3 +40,9 @@ yarn-error.log*
 *.tsbuildinfo
 next-env.d.ts
 /public/maplibre/
+
+# tests de bout en bout et audits
+/test-results/
+/playwright-report/
+/lighthouse*.html
+/lighthouse*.json

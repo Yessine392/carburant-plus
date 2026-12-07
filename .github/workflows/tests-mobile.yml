@@ -1,0 +1,43 @@
+# Après chaque mise en ligne réussie sur Vercel : tests de bout en bout sur mobile
+# (Android et iPhone) et audit Lighthouse, contre l'adresse réellement déployée.
+name: Tests mobile après mise en ligne
+on:
+  deployment_status:
+  workflow_dispatch:
+    inputs:
+      url:
+        description: "Adresse à tester"
+        default: "https://carburant-plus.vercel.app"
+concurrency:
+  group: tests-mobile-${{ github.event.deployment.sha || github.sha }}
+  cancel-in-progress: true
+jobs:
+  tests:
+    if: github.event_name == 'workflow_dispatch' || github.event.deployment_status.state == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      URL_A_TESTER: ${{ github.event.inputs.url || github.event.deployment_status.environment_url || github.event.deployment_status.target_url }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium webkit
+      - name: Tests unitaires
+        run: npm test
+      - name: Tests de bout en bout (Android, iPhone)
+        run: npx playwright test
+      - name: Audit Lighthouse (mobile)
+        if: always()
+        run: node scripts/audit-lighthouse.mjs "$URL_A_TESTER"
+      - uses: actions/upload-artifact@v5
+        if: always()
+        with:
+          name: rapports
+          path: |
+            playwright-report
+            lighthouse.html
+          retention-days: 14
