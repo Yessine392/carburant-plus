@@ -209,7 +209,11 @@ def maj_enseignes() -> None:
     ressource = next(r for r in meta["resources"] if r.get("format", "").lower() == "csv" or r["url"].endswith(".csv"))
     brut = telecharger(ressource["url"])
     print(f"enseignes : {ressource['url']} ({len(brut)} octets) {brut[:40]!r}")
-    if brut[:2] == b"\x1f\x8b":  # fichier compressé
+    if brut[:3] == b"BZh":  # fichier compressé (bzip2, cas actuel)
+        import bz2
+
+        brut = bz2.decompress(brut)
+    elif brut[:2] == b"\x1f\x8b":  # ou gzip
         import gzip
 
         brut = gzip.decompress(brut)
@@ -218,7 +222,7 @@ def maj_enseignes() -> None:
     except UnicodeDecodeError:
         texte = brut.decode("latin-1")
     lecteur = csv.DictReader(io.StringIO(texte))
-    print(f"enseignes : colonnes {lecteur.fieldnames[:25]}")
+    print(f"enseignes : colonnes {lecteur.fieldnames[:40]}")
     col_ref = next(c for c in lecteur.fieldnames if "prix-carburants" in c or c in ("ref", "id"))
     resultat = {}
     for ligne in lecteur:
