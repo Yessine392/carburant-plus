@@ -6,31 +6,8 @@ jobs:
     steps:
       - name: Sources
         run: |
-          set -x
-          J=$(date -d yesterday +%Y%m%d)
-          curl -sSL -o jour.zip "https://donnees.roulez-eco.fr/opendata/jour/$J" -w "%{http_code} %{size_download}\n" || true
-          unzip -l jour.zip || true
-          unzip -p jour.zip | iconv -f ISO-8859-1 -t UTF-8 | head -c 1500; echo
-          J30=$(date -d "30 days ago" +%Y%m%d)
-          curl -sSL -o /dev/null "https://donnees.roulez-eco.fr/opendata/jour/$J30" -w "J-30 %{http_code} %{size_download}\n" || true
-          J40=$(date -d "40 days ago" +%Y%m%d)
-          curl -sSL -o /dev/null "https://donnees.roulez-eco.fr/opendata/jour/$J40" -w "J-40 %{http_code} %{size_download}\n" || true
-          curl -sSL -o bulletin.xlsx "https://energy.ec.europa.eu/document/download/906e60ca-8b6a-44e7-8589-652854d2fd3f_en?filename=Weekly_Oil_Bulletin_Prices_History_maticni_4web.xlsx" -w "bulletin %{http_code} %{size_download}\n" || true
-          file bulletin.xlsx
-          pip install openpyxl -q
-          python3 - <<'PY'
-          import openpyxl
-          wb = openpyxl.load_workbook("bulletin.xlsx", read_only=True)
-          print(wb.sheetnames)
-          for name in wb.sheetnames[:2]:
-              ws = wb[name]
-              for i,row in enumerate(ws.iter_rows(values_only=True)):
-                  if i>6: break
-                  print(name, i, row[:40])
-          PY
-          curl -sS "https://odre.opendatasoft.com/api/explore/v2.1/catalog/datasets/bornes-irve/records?limit=1&where=within_distance(geo_point_borne,geom'POINT(2.35 48.85)',1km)" | head -c 2500; echo
-          curl -sS "https://odre.opendatasoft.com/api/explore/v2.1/catalog/datasets/bornes-irve" | head -c 800; echo
-          curl -sS -o fuel.json -w "overpass %{http_code} %{size_download} %{time_total}\n" --data-urlencode 'data=[out:json][timeout:120];area["ISO3166-1"="FR"][admin_level=2]->.fr;nwr["amenity"="fuel"](area.fr);out center tags;' https://overpass-api.de/api/interpreter || true
-          head -c 1200 fuel.json; echo
-          curl -sS -o ods.json -w "ods export %{http_code} %{size_download}\n" "https://data.economie.gouv.fr/api/explore/v2.1/catalog/datasets/prix-des-carburants-en-france-flux-instantane-v2/exports/json?select=id,geom,cp" ; head -c 300 ods.json; echo
-          curl -sS "https://router.project-osrm.org/table/v1/driving/2.35,48.85;2.30,48.80;4.83,45.76?sources=0;1&destinations=1;2&annotations=duration,distance" | head -c 600; echo
+          curl -sSG "https://odre.opendatasoft.com/api/explore/v2.1/catalog/datasets/bornes-irve/records" --data-urlencode "limit=2" --data-urlencode "where=within_distance(geo_point_borne, geom'POINT(2.35 48.85)', 1km)" | head -c 4000; echo
+          curl -sSG "https://odre.opendatasoft.com/api/explore/v2.1/catalog/datasets/bornes-irve/records" --data-urlencode "limit=0" | head -c 300; echo
+          curl -sSG "https://odre.opendatasoft.com/api/explore/v2.1/catalog/datasets/bornes-irve/records" --data-urlencode "limit=3" --data-urlencode "select=max(date_maj) as m, count(*) as n" | head -c 300; echo
+          curl -sS -o fuel.json -w "overpass %{http_code} %{size_download} %{time_total}\n" -A "CarburantPlus/1.0 (application libre)" --data-urlencode 'data=[out:json][timeout:60];nwr["amenity"="fuel"](48.8,2.3,48.9,2.4);out center tags;' https://overpass-api.de/api/interpreter || true
+          head -c 800 fuel.json; echo
