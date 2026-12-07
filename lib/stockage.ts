@@ -2,6 +2,7 @@
 // Stockage local (uniquement sur l'appareil) : préférences, favoris, derniers résultats.
 // Rien n'est envoyé à un serveur ; aucun cookie n'est utilisé.
 import { useCallback, useEffect, useState } from "react";
+import type { Alerte } from "./alertes";
 import type { CodeCarburant, ModeTri, Station } from "./types";
 
 const PREFIXE = "carburant-plus:";
@@ -49,6 +50,8 @@ export interface Favori {
   /** Dernière version connue de la station (affichage immédiat, même hors ligne). */
   station: Station;
   vuLe: string;
+  /** Alerte de prix facultative (seuil en €/L). */
+  alerte?: Alerte | null;
 }
 
 export function lire<T>(cle: string, defaut: T): T {

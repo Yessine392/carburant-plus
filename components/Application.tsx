@@ -3,6 +3,8 @@
 // (carte plein écran + panneau glissant sur mobile, colonne latérale sur ordinateur).
 import {
   ArrowDownWideNarrow,
+  BellRing,
+  X,
   ChevronDown,
   CloudOff,
   Fuel,
@@ -35,6 +37,7 @@ import {
 } from "@/lib/client";
 import { departementDepuisCp, type ReponseTendance } from "@/lib/tendance";
 import { echellePrix } from "@/lib/couleurs";
+import { type AlerteDeclenchee, alertesDeclenchees, majApresVerification } from "@/lib/alertes";
 import { planifierArret } from "@/lib/autonomie";
 import { filtrerBornes, PUISSANCES_MIN, puissance, vitesse } from "@/lib/bornes";
 import { filtrerStations, nombreFiltresActifs } from "@/lib/filtres";
@@ -147,6 +150,7 @@ export function Application({ modeInitial = "autour" }: { modeInitial?: Mode }) 
   const [panneau, setPanneau] = useState<PositionPanneau>("milieu");
   const [modale, setModale] = useState<null | "reglages" | "recherche" | "filtres">(null);
   const [cleCadrage, setCleCadrage] = useState(0);
+  const [alertesVues, setAlertesVues] = useState<AlerteDeclenchee[]>([]);
 
   // Service worker (hors ligne + installation), uniquement en production.
   useEffect(() => {
@@ -175,16 +179,36 @@ export function Application({ modeInitial = "autour" }: { modeInitial?: Mode }) 
     if (!idsFavoris) return;
     chargerStationsParIds(idsFavoris.split(","))
       .then((r) =>
-        setFavoris((liste) =>
-          liste.map((f) => {
+        setFavoris((liste) => {
+          const fraiche = liste.map((f) => {
             const s = r.stations.find((x) => x.id === f.id);
             return s ? { ...f, station: s, vuLe: r.recupereLe } : f;
-          }),
-        ),
+          });
+          // Alertes de prix : on signale les nouveaux passages sous le seuil, une seule fois par prix.
+          const declenchees = alertesDeclenchees(fraiche);
+          if (declenchees.length) setAlertesVues(declenchees);
+          return fraiche.map((f) => {
+            if (!f.alerte) return f;
+            const p = f.station.carburants[f.alerte.carburant];
+            return { ...f, alerte: majApresVerification(f.alerte, p && !p.rupture ? p.prix : null) };
+          });
+        }),
       )
       .catch(() => {});
     // On ne rafraîchit qu'à l'ouverture ou quand la liste des favoris change.
   }, [idsFavoris, setFavoris]);
+
+  // Alertes déclenchées à l'ouverture (bannière), et seuils transmis au service worker.
+  const cleAlertes = JSON.stringify(favoris.filter((f) => f.alerte).map((f) => [f.id, f.alerte?.seuil, f.alerte?.carburant]));
+  const aDejaEuDesAlertes = useRef(false);
+  useEffect(() => {
+    // Rien à transmettre tant qu'aucune alerte n'a été créée (évite de réveiller le service worker).
+    if (cleAlertes === "[]" && !aDejaEuDesAlertes.current) return;
+    aDejaEuDesAlertes.current = true;
+    import("@/lib/notifications").then(({ synchroniserAlertes }) => synchroniserAlertes(favoris)).catch(() => {});
+    // Seuls les seuils comptent : inutile de resynchroniser à chaque rafraîchissement de prix.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cleAlertes]);
 
   const localiser = useCallback(async () => {
     setEtatPosition("demande");
@@ -715,6 +739,30 @@ export function Application({ modeInitial = "autour" }: { modeInitial?: Mode }) 
   const favorisVisibles = mode === "autour" && favoris.length > 0;
   const contenu = (
     <>
+      {alertesVues.length > 0 && (
+        <section role="alert" aria-label="Alertes de prix" className="mx-4 mb-3 space-y-2">
+          {alertesVues.map((a) => (
+            <div key={a.id} className="flex items-center gap-3 rounded-2xl bg-emerald-500/15 p-3 text-sm">
+              <BellRing aria-hidden className="size-5 shrink-0 text-emerald-600 dark:text-emerald-400" />
+              <button type="button" onClick={() => ouvrir(a.id)} className="min-w-0 flex-1 text-left">
+                <span className="block font-semibold">
+                  {a.etiquette} : {infoCarburant(a.carburant).nom} à {prixLitre(a.prix)} €
+                </span>
+                <span className="block text-texte-2">Sous votre seuil de {prixLitre(a.seuil)} €.</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setAlertesVues((l) => l.filter((x) => x.id !== a.id))}
+                aria-label="Fermer l'alerte"
+                className="grid size-9 shrink-0 place-items-center rounded-full"
+              >
+                <X aria-hidden className="size-4" />
+              </button>
+            </div>
+          ))}
+        </section>
+      )}
+
       {favorisVisibles && (
         <section aria-label="Mes stations favorites" className="px-4 pb-3">
           <ul className="sans-barre flex gap-2 overflow-x-auto">
@@ -950,6 +998,7 @@ export function Application({ modeInitial = "autour" }: { modeInitial?: Mode }) 
         volume={prefs.volume}
         favori={favoriOuvert}
         onFavori={basculerFavori}
+        onAlerte={(alerte) => setFavoris((l) => l.map((f) => (f.id === selection ? { ...f, alerte } : f)))}
         onFermer={fermer}
       />
     )

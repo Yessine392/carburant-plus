@@ -3,6 +3,8 @@
 // « Y aller », partager, favori.
 import {
   ArrowLeft,
+  Bell,
+  BellOff,
   Briefcase,
   Car,
   Clock,
@@ -21,7 +23,8 @@ import {
 } from "lucide-react";
 import { motion } from "motion/react";
 import { useState } from "react";
-import { CARBURANTS } from "@/lib/carburants";
+import type { Alerte } from "@/lib/alertes";
+import { CARBURANTS, infoCarburant } from "@/lib/carburants";
 import { phraseEconomie } from "@/lib/economie";
 import { estPerime, libelleFraicheur } from "@/lib/fraicheur";
 import { lienItineraire, vibrer } from "@/lib/navigation";
@@ -83,6 +86,7 @@ export function FicheStation({
   volume,
   favori,
   onFavori,
+  onAlerte,
   onFermer,
 }: {
   station: Station & Partial<Pick<StationAffichee, "distanceKm" | "detourMin">>;
@@ -90,8 +94,10 @@ export function FicheStation({
   niveau: Niveau;
   moyenne: number | null;
   volume: number;
-  favori: { etiquette: string } | null;
+  favori: { etiquette: string; alerte?: Alerte | null } | null;
   onFavori: (etiquette: string | null) => void;
+  /** Crée, modifie ou supprime (null) l'alerte de prix du favori. */
+  onAlerte: (a: Alerte | null) => void;
   onFermer: () => void;
 }) {
   const [choixEtiquette, setChoixEtiquette] = useState(false);
@@ -236,6 +242,21 @@ export function FicheStation({
           )}
         </div>
 
+        {favori && (
+          <ReglageAlerte
+            alerte={favori.alerte ?? null}
+            carburant={carburant}
+            prixActuel={prix}
+            onAlerte={onAlerte}
+          />
+        )}
+        {!favori && (
+          <p className="flex items-center gap-2 px-1 text-sm text-texte-2">
+            <Bell aria-hidden className="size-4 shrink-0" /> Ajoutez cette station à vos favoris pour être prévenu quand son
+            prix baisse.
+          </p>
+        )}
+
         <section aria-labelledby="titre-prix" className="rounded-[24px] border border-bordure bg-surface-forte/70 p-4">
           <h3 id="titre-prix" className="mb-2 font-semibold">
             Tous les carburants
@@ -296,5 +317,99 @@ export function FicheStation({
         </p>
       </div>
     </div>
+  );
+}
+
+function ReglageAlerte({
+  alerte,
+  carburant,
+  prixActuel,
+  onAlerte,
+}: {
+  alerte: Alerte | null;
+  carburant: CodeCarburant;
+  prixActuel: number | null;
+  onAlerte: (a: Alerte | null) => void;
+}) {
+  const proposition = alerte?.seuil ?? (prixActuel !== null ? Math.floor((prixActuel - 0.03) * 100) / 100 : 1.8);
+  const [seuil, setSeuil] = useState(proposition.toFixed(2).replace(".", ","));
+  const [message, setMessage] = useState<string | null>(null);
+  const valeur = Number(seuil.replace(",", "."));
+  const valide = Number.isFinite(valeur) && valeur > 0.3 && valeur < 4;
+  const nom = infoCarburant(alerte?.carburant ?? carburant).nom;
+
+  async function activer() {
+    if (!valide) return;
+    vibrer();
+    onAlerte({ carburant: alerte?.carburant ?? carburant, seuil: valeur, dernierPrixNotifie: null });
+    const { demanderPermission } = await import("@/lib/notifications");
+    const permission = await demanderPermission();
+    setMessage(
+      permission === "granted"
+        ? "Alerte enregistrée. Vous serez prévenu à l'ouverture de l'appli, et en arrière-plan si votre téléphone le permet (appli installée sur Android)."
+        : "Alerte enregistrée. Les notifications n'étant pas autorisées, l'alerte s'affichera à l'ouverture de l'appli.",
+    );
+  }
+
+  return (
+    <section aria-labelledby="titre-alerte" className="rounded-[24px] border border-bordure bg-surface-forte/70 p-4">
+      <h3 id="titre-alerte" className="mb-1 flex items-center gap-2 font-semibold">
+        <Bell aria-hidden className="size-4 text-teal-500" /> Alerte de prix
+      </h3>
+      <p className="mb-3 text-sm text-texte-2">
+        {alerte
+          ? `Active : prévenez-moi quand le ${nom} passe sous ${alerte.seuil.toLocaleString("fr-FR", { minimumFractionDigits: 2 })} €.`
+          : `Être prévenu quand le ${nom} passe sous un seuil. Rien ne quitte votre appareil.`}
+      </p>
+      <form
+        className="flex items-center gap-2"
+        onSubmit={(e) => {
+          e.preventDefault();
+          activer();
+        }}
+      >
+        <label htmlFor="seuil-alerte" className="sr-only">
+          Seuil en euros par litre
+        </label>
+        <div className="relative w-32">
+          <input
+            id="seuil-alerte"
+            inputMode="decimal"
+            value={seuil}
+            onChange={(e) => setSeuil(e.target.value)}
+            aria-invalid={!valide}
+            className="chiffres min-h-11 w-full rounded-2xl border border-bordure bg-fond pr-10 pl-3 text-right font-semibold"
+          />
+          <span aria-hidden className="pointer-events-none absolute top-1/2 right-3 -translate-y-1/2 text-sm text-texte-3">
+            €/L
+          </span>
+        </div>
+        <button
+          type="submit"
+          disabled={!valide}
+          className="min-h-11 flex-1 rounded-2xl degrade-aurore px-3 text-sm font-semibold text-white disabled:opacity-50"
+        >
+          {alerte ? "Mettre à jour" : "Activer"}
+        </button>
+        {alerte && (
+          <button
+            type="button"
+            onClick={() => {
+              onAlerte(null);
+              setMessage("Alerte supprimée.");
+            }}
+            aria-label="Supprimer l'alerte"
+            className="grid size-11 shrink-0 place-items-center rounded-2xl border border-bordure"
+          >
+            <BellOff aria-hidden className="size-4" />
+          </button>
+        )}
+      </form>
+      {message && (
+        <p role="status" className="mt-2 text-sm text-texte-2">
+          {message}
+        </p>
+      )}
+    </section>
   );
 }
