@@ -138,6 +138,10 @@ body {
 .pastille-moyen { background: var(--color-moyen); }
 .pastille-cher { background: var(--color-cher); }
 .pastille-inconnu { background: #475569; }
+/* Bornes de recharge, selon la puissance (contraste AA avec le texte blanc) */
+.pastille-ultra { background: #7c3aed; }
+.pastille-rapide { background: #2563eb; }
+.pastille-normale { background: #0e7490; }
 /* Station hors du « top » : simple point, le prix s'affiche au survol */
 .pastille-point {
   width: 11px;

@@ -90,3 +90,35 @@ export interface StationTrajet extends Station {
   /** Vrai si le détour vient du calcul routier (sinon estimation). */
   detourReel?: boolean;
 }
+
+/** Station de recharge électrique (jeu de données IRVE consolidé). */
+export interface Borne {
+  id: string;
+  nom: string;
+  adresse: string;
+  /** Enseigne ou opérateur affiché. */
+  enseigne: string;
+  operateur: string;
+  lat: number;
+  lon: number;
+  /** Puissance maximale des points de charge (kW). */
+  puissanceKw: number;
+  /** Nombre de points de charge. */
+  pointsDeCharge: number;
+  prises: { ccs: boolean; type2: boolean; chademo: boolean; domestique: boolean };
+  gratuit: boolean;
+  acces: string;
+  horaires: string;
+  tarif: string;
+  maj: string | null;
+}
+
+export interface BorneAffichee extends Borne {
+  distanceKm: number;
+}
+
+export interface ReponseBornes {
+  bornes: Borne[];
+  recupereLe: string;
+  tronque: boolean;
+}

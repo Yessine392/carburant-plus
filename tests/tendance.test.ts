@@ -29,3 +29,23 @@ describe("outils", () => {
     expect(codeBulletin("e85")).toBeNull();
   });
 });
+
+import { filtrerBornes, prisesLisibles, vitesse } from "@/lib/bornes";
+
+describe("bornes", () => {
+  const b = (id: string, kw: number, ccs: boolean) => ({
+    id, nom: id, adresse: "", enseigne: "", operateur: "", lat: 0, lon: 0, puissanceKw: kw, pointsDeCharge: 2,
+    prises: { ccs, type2: true, chademo: false, domestique: false }, gratuit: false, acces: "", horaires: "", tarif: "", maj: null,
+  });
+  it("catégories de puissance", () => {
+    expect(vitesse(350)).toBe("ultra");
+    expect(vitesse(50)).toBe("rapide");
+    expect(vitesse(22)).toBe("normale");
+  });
+  it("filtres puissance et prise CCS", () => {
+    const l = [b("a", 22, false), b("b", 60, true), b("c", 160, true)];
+    expect(filtrerBornes(l, 50, false).map((x) => x.id)).toEqual(["b", "c"]);
+    expect(filtrerBornes(l, 0, true).map((x) => x.id)).toEqual(["b", "c"]);
+    expect(prisesLisibles(l[1])).toEqual(["Combo CCS", "Type 2"]);
+  });
+});

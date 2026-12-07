@@ -5,10 +5,7 @@ import "maplibre-gl/dist/maplibre-gl.css";
 import * as maplibregl from "maplibre-gl";
 import type { GeoJSONSource } from "maplibre-gl";
 import { useEffect, useRef, useState } from "react";
-import type { Niveau } from "@/lib/couleurs";
-import { prixLitre } from "@/lib/economie";
-import { prixDisponible } from "@/lib/tri";
-import type { CodeCarburant, Position, StationAffichee } from "@/lib/types";
+import type { Position } from "@/lib/types";
 
 maplibregl.setWorkerUrl("/maplibre/maplibre-gl-worker.mjs");
 
@@ -20,10 +17,23 @@ const FRANCE: [number, number] = [2.4, 46.6];
 /** Nombre maximal de pastilles avec prix affichées en même temps. */
 const PASTILLES_MAX = 40;
 
+/** Point affiché sur la carte (station-service ou borne de recharge). */
+export interface PointCarte {
+  id: string;
+  lat: number;
+  lon: number;
+  /** Texte de la pastille (« 1,789 », « 150 kW », « — »). */
+  texte: string;
+  /** Suffixe de classe CSS : pastille-bon, pastille-cher, pastille-recharge… */
+  niveau: string;
+  /** Ordre d'importance : 0 = le plus intéressant (dessiné au-dessus, gardé en priorité). */
+  ordre: number;
+  /** Vrai si le point n'a pas de valeur (toujours affiché en simple point). */
+  vide?: boolean;
+}
+
 export interface ProprietesCarte {
-  stations: StationAffichee[];
-  carburant: CodeCarburant;
-  niveau: (p: number | null) => Niveau;
+  points: PointCarte[];
   position: Position | null;
   trace: [number, number][] | null;
   selection: string | null;
@@ -38,7 +48,7 @@ export interface ProprietesCarte {
 }
 
 export default function Carte(props: ProprietesCarte) {
-  const { stations, carburant, niveau, position, trace, selection, theme, cleCadrage } = props;
+  const { points, position, trace, selection, theme, cleCadrage } = props;
   const conteneur = useRef<HTMLDivElement>(null);
   const carte = useRef<maplibregl.Map | null>(null);
   const marqueurs = useRef(new Map<string, { m: maplibregl.Marker; el: HTMLButtonElement; rang: number }>());
@@ -106,18 +116,15 @@ export default function Carte(props: ProprietesCarte) {
     const m = carte.current;
     if (!m) return;
     const presents = new Set<string>();
-    // Les moins chers au-dessus : on les ajoute en dernier.
-    const tries = [...stations].sort(
-      (a, b) => (prixDisponible(b, carburant) ?? 99) - (prixDisponible(a, carburant) ?? 99),
-    );
-    // Rang de prix : 0 = la moins chère.
-    const rangPrix = new Map([...tries].reverse().map((s, i) => [s.id, i] as const));
+    // Les plus intéressants au-dessus : on les ajoute en dernier.
+    const tries = [...points].sort((a, b) => b.ordre - a.ordre);
+    // Rang : 0 = le plus intéressant.
+    const rangs = new Map([...tries].reverse().map((s, i) => [s.id, i] as const));
     for (const s of tries) {
       presents.add(s.id);
-      const prix = prixDisponible(s, carburant);
-      const texte = prix === null ? "—" : prixLitre(prix);
-      const classe = `pastille pastille-${niveau(prix)}${s.id === selection ? " pastille-active" : ""}`;
-      const rang = rangPrix.get(s.id) ?? 0;
+      const texte = s.texte;
+      const classe = `pastille pastille-${s.niveau}${s.vide ? " pastille-vide" : ""}${s.id === selection ? " pastille-active" : ""}`;
+      const rang = rangs.get(s.id) ?? 0;
       const existant = marqueurs.current.get(s.id);
       if (existant) {
         existant.el.textContent = texte;
@@ -151,7 +158,7 @@ export default function Carte(props: ProprietesCarte) {
       }
     }
     desencombrer(m, marqueurs.current, selection);
-  }, [stations, carburant, niveau, selection]);
+  }, [points, selection]);
 
   // Position de l'utilisateur
   useEffect(() => {
@@ -180,7 +187,7 @@ export default function Carte(props: ProprietesCarte) {
   useEffect(() => {
     const m = carte.current;
     if (!m) return;
-    const { stations: liste, position: pos, trace: tr, marges } = dernier.current;
+    const { points: liste, position: pos, trace: tr, marges } = dernier.current;
     const points: [number, number][] = tr?.length
       ? [...tr]
       : liste.slice(0, 40).map((s) => [s.lon, s.lat] as [number, number]);
@@ -197,7 +204,7 @@ export default function Carte(props: ProprietesCarte) {
   // Centrage sur la station sélectionnée
   useEffect(() => {
     const m = carte.current;
-    const s = dernier.current.stations.find((x) => x.id === selection);
+    const s = dernier.current.points.find((x) => x.id === selection);
     if (!m || !s) return;
     const reduit = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     m.easeTo({ center: [s.lon, s.lat], padding: dernier.current.marges, duration: reduit ? 0 : 600 });
@@ -238,7 +245,7 @@ function desencombrer(
   for (const [id, { m: mk, el }] of ordre) {
     const p = m.project(mk.getLngLat());
     // Une station sans prix (rupture) reste toujours un simple point.
-    const sansPrix = el.textContent === "—";
+    const sansPrix = el.classList.contains("pastille-vide");
     const libre =
       id === selection ||
       (!sansPrix &&

@@ -7,10 +7,20 @@
 import "server-only";
 import { cacheLife } from "next/cache";
 import { CODES_CARBURANTS } from "./carburants";
-import { distanceAuTrace, echantillonner, ligneDroite, longueurTrace, versPositions } from "./geo";
+import { distanceAuTrace, distanceKm, echantillonner, ligneDroite, longueurTrace, versPositions } from "./geo";
 import { geocodageDemo, modeDemo, stationsDemo } from "./demo";
 import enseignes from "@/donnees/enseignes.json";
-import type { CodeCarburant, HoraireJour, Position, ReponseStations, ReponseTrajet, Station, StationTrajet } from "./types";
+import type {
+  Borne,
+  CodeCarburant,
+  HoraireJour,
+  Position,
+  ReponseBornes,
+  ReponseStations,
+  ReponseTrajet,
+  Station,
+  StationTrajet,
+} from "./types";
 
 const BASE_ODS =
   "https://data.economie.gouv.fr/api/explore/v2.1/catalog/datasets/prix-des-carburants-en-france-flux-instantane-v2/records";
@@ -369,5 +379,133 @@ export async function stationsSurTrajet(
     source,
     stations,
     recupereLe: new Date().toISOString(),
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Bornes de recharge (IRVE consolidé, publié sur odre.opendatasoft.com)
+// ---------------------------------------------------------------------------
+
+const BASE_IRVE = "https://odre.opendatasoft.com/api/explore/v2.1/catalog/datasets/bornes-irve/records";
+/** Une ligne du jeu de données = un point de charge : on regroupe par station. */
+const GROUPES_IRVE = [
+  "id_station_itinerance",
+  "nom_station",
+  "adresse_station",
+  "nom_enseigne",
+  "nom_operateur",
+  "consolidated_latitude",
+  "consolidated_longitude",
+  "prise_type_combo_ccs",
+  "prise_type_2",
+  "prise_type_chademo",
+  "prise_type_ef",
+  "gratuit",
+  "condition_acces",
+  "horaires",
+  "tarification",
+];
+export const MAX_BORNES = 300;
+
+const vrai = (v: unknown) => v === true || (typeof v === "string" && ["true", "1", "oui"].includes(v.toLowerCase()));
+/** Texte propre : valeurs de remplissage écartées, majuscules adoucies, accents mal encodés réparés. */
+const texte = (v: unknown) =>
+  typeof v === "string" && v !== "Non concerné" ? joliTexte(v.trim().replace(/Accčs/g, "Accès")) : "";
+
+export async function bornesAutour(lat: number, lon: number, rayonKm: number): Promise<ReponseBornes> {
+  "use cache";
+  cacheLife({ stale: 1800, revalidate: 3600, expire: 86400 });
+  if (modeDemo()) {
+    const bornes: Borne[] = stationsDemo({ lat, lon }, rayonKm, 15).map((s, i) => ({
+      id: `demo-${s.id}`,
+      nom: `Borne démo ${i + 1}`,
+      adresse: String(s.adresse),
+      enseigne: ["Ionity", "Tesla", "Freshmile", "Izivia"][i % 4],
+      operateur: "Démo",
+      lat: s.geom!.lat,
+      lon: s.geom!.lon,
+      puissanceKw: [22, 50, 150, 350, 7][i % 5],
+      pointsDeCharge: 1 + (i % 6),
+      prises: { ccs: i % 5 > 0, type2: true, chademo: i % 3 === 0, domestique: i % 4 === 0 },
+      gratuit: i % 7 === 0,
+      acces: "Accès libre",
+      horaires: "24/7",
+      tarif: "0,45 € / kWh",
+      maj: new Date().toISOString().slice(0, 10),
+    }));
+    return { bornes, recupereLe: new Date().toISOString(), tronque: false };
+  }
+  // Ce jeu de données n'a pas de champ géographique exploitable : on filtre sur un cadre.
+  const dLat = (rayonKm + 1) / 111;
+  const dLon = (rayonKm + 1) / (111 * Math.cos((lat * Math.PI) / 180));
+  const where = [
+    `consolidated_latitude >= ${(lat - dLat).toFixed(4)}`,
+    `consolidated_latitude <= ${(lat + dLat).toFixed(4)}`,
+    `consolidated_longitude >= ${(lon - dLon).toFixed(4)}`,
+    `consolidated_longitude <= ${(lon + dLon).toFixed(4)}`,
+  ].join(" and ");
+  const params = new URLSearchParams({
+    where,
+    select: `${GROUPES_IRVE.join(",")},max(puissance_nominale) as puissance,count(*) as pdc,max(date_maj) as maj`,
+    group_by: GROUPES_IRVE.join(","),
+    limit: "5000",
+  });
+  const rep = await fetch(`${BASE_IRVE}?${params}`, { headers: { "User-Agent": USER_AGENT }, signal: AbortSignal.timeout(9000) });
+  if (rep.status === 429) throw new ErreurSource("Le service des bornes est très sollicité, réessayez dans un instant.", 503);
+  if (!rep.ok) throw new ErreurSource(`Le service des bornes a répondu ${rep.status}.`);
+  const { results = [] } = (await rep.json()) as { results?: Record<string, unknown>[] };
+
+  // Plusieurs groupes peuvent décrire la même station (prises différentes) : on fusionne.
+  const parId = new Map<string, Borne>();
+  for (const r of results) {
+    const la = Number(r.consolidated_latitude);
+    const lo = Number(r.consolidated_longitude);
+    if (!Number.isFinite(la) || !Number.isFinite(lo)) continue;
+    const id = texte(r.id_station_itinerance) || `${texte(r.nom_station)}@${la.toFixed(5)},${lo.toFixed(5)}`;
+    const puissance = Number(r.puissance) || 0;
+    // Certains opérateurs déclarent la puissance en W au lieu de kW.
+    const kw = puissance > 1000 ? puissance / 1000 : puissance;
+    const existant = parId.get(id);
+    if (existant) {
+      existant.puissanceKw = Math.max(existant.puissanceKw, kw);
+      existant.pointsDeCharge += Number(r.pdc) || 0;
+      existant.prises.ccs ||= vrai(r.prise_type_combo_ccs);
+      existant.prises.type2 ||= vrai(r.prise_type_2);
+      existant.prises.chademo ||= vrai(r.prise_type_chademo);
+      existant.prises.domestique ||= vrai(r.prise_type_ef);
+      continue;
+    }
+    parId.set(id, {
+      id,
+      nom: texte(r.nom_station) || "Station de recharge",
+      adresse: texte(r.adresse_station),
+      enseigne: texte(r.nom_enseigne) || texte(r.nom_operateur) || "Opérateur inconnu",
+      operateur: texte(r.nom_operateur),
+      lat: la,
+      lon: lo,
+      puissanceKw: kw,
+      pointsDeCharge: Number(r.pdc) || 0,
+      prises: {
+        ccs: vrai(r.prise_type_combo_ccs),
+        type2: vrai(r.prise_type_2),
+        chademo: vrai(r.prise_type_chademo),
+        domestique: vrai(r.prise_type_ef),
+      },
+      gratuit: vrai(r.gratuit),
+      acces: texte(r.condition_acces),
+      horaires: texte(r.horaires),
+      tarif: texte(r.tarification).slice(0, 300),
+      maj: typeof r.maj === "string" ? r.maj.slice(0, 10) : null,
+    });
+  }
+  const centre = { lat, lon };
+  const toutes = [...parId.values()]
+    .map((b) => ({ b, d: distanceKm(centre, b) }))
+    .filter(({ d }) => d <= rayonKm + 1)
+    .sort((x, y) => x.d - y.d);
+  return {
+    bornes: toutes.slice(0, MAX_BORNES).map(({ b }) => b),
+    recupereLe: new Date().toISOString(),
+    tronque: toutes.length > MAX_BORNES,
   };
 }

@@ -1,6 +1,6 @@
 "use client";
 // Appels de l'interface vers nos propres routes API (jamais vers des tiers).
-import type { CodeCarburant, Position, ReponseStations, ReponseTrajet } from "./types";
+import type { CodeCarburant, Position, ReponseBornes, ReponseStations, ReponseTrajet } from "./types";
 import type { ResultatGeocodage } from "./api";
 import type { ReponseTendance } from "./tendance";
 
@@ -58,3 +58,6 @@ export function demanderPosition(): Promise<Position> {
 
 export const chargerTendance = (carburant: CodeCarburant, dep: string | null, signal?: AbortSignal) =>
   obtenir<ReponseTendance>(`/api/tendance?carburant=${carburant}${dep ? `&dep=${dep}` : ""}`, signal);
+
+export const chargerBornes = (p: Position, rayonKm: number, signal?: AbortSignal) =>
+  obtenir<ReponseBornes>(`/api/bornes?lat=${p.lat.toFixed(4)}&lon=${p.lon.toFixed(4)}&rayon=${rayonKm}`, signal);

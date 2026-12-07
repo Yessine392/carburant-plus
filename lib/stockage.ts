@@ -30,6 +30,8 @@ export interface Preferences {
   filtres?: Filtres;
   /** Autonomie restante (km) pour le mode trajet, si renseignée. */
   autonomieKm?: number | null;
+  /** Filtres du mode « Recharge ». */
+  bornes?: { puissanceMin: number; ccs: boolean };
 }
 
 export const PREFERENCES_DEFAUT: Preferences = {
