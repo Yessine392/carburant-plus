@@ -207,7 +207,16 @@ def maj_enseignes() -> None:
 
     meta = json.loads(telecharger(JEU_OSM))
     ressource = next(r for r in meta["resources"] if r.get("format", "").lower() == "csv" or r["url"].endswith(".csv"))
-    texte = telecharger(ressource["url"]).decode("utf-8-sig")
+    brut = telecharger(ressource["url"])
+    print(f"enseignes : {ressource['url']} ({len(brut)} octets) {brut[:40]!r}")
+    if brut[:2] == b"\x1f\x8b":  # fichier compressé
+        import gzip
+
+        brut = gzip.decompress(brut)
+    try:
+        texte = brut.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        texte = brut.decode("latin-1")
     lecteur = csv.DictReader(io.StringIO(texte))
     print(f"enseignes : colonnes {lecteur.fieldnames[:25]}")
     col_ref = next(c for c in lecteur.fieldnames if "prix-carburants" in c or c in ("ref", "id"))
