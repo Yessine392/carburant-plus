@@ -4,10 +4,8 @@ jobs:
   sonde:
     runs-on: ubuntu-latest
     steps:
-      - name: Sources
-        run: |
-          curl -sSG "https://odre.opendatasoft.com/api/explore/v2.1/catalog/datasets/bornes-irve/records" --data-urlencode "limit=2" --data-urlencode "where=within_distance(geo_point_borne, geom'POINT(2.35 48.85)', 1km)" | head -c 4000; echo
-          curl -sSG "https://odre.opendatasoft.com/api/explore/v2.1/catalog/datasets/bornes-irve/records" --data-urlencode "limit=0" | head -c 300; echo
-          curl -sSG "https://odre.opendatasoft.com/api/explore/v2.1/catalog/datasets/bornes-irve/records" --data-urlencode "limit=3" --data-urlencode "select=max(date_maj) as m, count(*) as n" | head -c 300; echo
-          curl -sS -o fuel.json -w "overpass %{http_code} %{size_download} %{time_total}\n" -A "CarburantPlus/1.0 (application libre)" --data-urlencode 'data=[out:json][timeout:60];nwr["amenity"="fuel"](48.8,2.3,48.9,2.4);out center tags;' https://overpass-api.de/api/interpreter || true
-          head -c 800 fuel.json; echo
+      - run: |
+          U="https://odre.opendatasoft.com/api/explore/v2.1/catalog/datasets/bornes-irve/records"
+          echo "R1"; curl -sSG "$U" --data-urlencode "limit=1" | head -c 5000; echo
+          echo "R2"; curl -sSG "$U" --data-urlencode "limit=1" --data-urlencode "where=within_distance(geo_point_borne, geom'POINT(2.35 48.85)', 3km)" | head -c 300; echo
+          echo "R3"; curl -sSG "$U" --data-urlencode "limit=1" --data-urlencode "where=distance(geo_point_borne, geom'POINT(2.35 48.85)', 3km)" | head -c 300; echo
