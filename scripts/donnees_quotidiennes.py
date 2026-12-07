@@ -129,7 +129,7 @@ URL_BULLETIN = (
     "https://energy.ec.europa.eu/document/download/906e60ca-8b6a-44e7-8589-652854d2fd3f_en"
     "?filename=Weekly_Oil_Bulletin_Prices_History_maticni_4web.xlsx"
 )
-PAYS = {"FR": "France", "BE": "Belgique", "LU": "Luxembourg", "DE": "Allemagne", "CH": "Suisse", "ES": "Espagne", "IT": "Italie"}
+PAYS = {"FR": "France", "BE": "Belgique", "LU": "Luxembourg", "DE": "Allemagne", "ES": "Espagne", "IT": "Italie"}
 COLONNES = {"euro95": "sp95", "diesel": "gazole", "LPG": "gplc"}
 
 
@@ -184,10 +184,36 @@ URL_STATIONS = (
     "https://data.economie.gouv.fr/api/explore/v2.1/catalog/datasets/"
     "prix-des-carburants-en-france-flux-instantane-v2/exports/json?select=id,geom"
 )
-REQUETE_OSM = (
-    '[out:json][timeout:180];area["ISO3166-1"="FR"][admin_level=2]->.fr;'
-    'nwr["amenity"="fuel"](area.fr);out center tags;'
-)
+# La requête France entière dépasse souvent le délai des serveurs Overpass : on découpe
+# la métropole et la Corse en carreaux de 3°, et on essaie plusieurs serveurs publics.
+SERVEURS_OVERPASS = [
+    "https://overpass-api.de/api/interpreter",
+    "https://overpass.private.coffee/api/interpreter",
+    "https://maps.mail.ru/osm/tools/overpass/api/interpreter",
+]
+CARREAUX = [(la, lo) for la in (41.0, 44.0, 47.0, 50.0) for lo in (-5.5, -2.5, 0.5, 3.5, 6.5)]
+
+
+def elements_osm() -> list:
+    import time
+
+    elements = []
+    for la, lo in CARREAUX:
+        requete = f'[out:json][timeout:90];nwr["amenity"="fuel"]({la},{lo},{la + 3},{lo + 3.1});out center tags;'
+        for essai in range(len(SERVEURS_OVERPASS) * 2):
+            serveur = SERVEURS_OVERPASS[essai % len(SERVEURS_OVERPASS)]
+            try:
+                rep = telecharger(serveur, urllib.parse.urlencode({"data": requete}).encode(), delai=120)
+                elements += json.loads(rep).get("elements", [])
+                break
+            except Exception as e:
+                print(f"enseignes : carreau {la},{lo} sur {serveur} : {e}", file=sys.stderr)
+                time.sleep(5)
+        else:
+            raise RuntimeError(f"carreau {la},{lo} indisponible")
+        time.sleep(1)
+    return elements
+
 GENERIQUES = {"station", "station service", "station-service", "carburant", "total", "fuel"}
 # Harmonisation de quelques graphies fréquentes dans OpenStreetMap.
 ALIAS = {
@@ -219,15 +245,8 @@ def nom_enseigne(tags: dict) -> str | None:
 
 def maj_enseignes() -> None:
     stations = json.loads(telecharger(URL_STATIONS))
-    osm = json.loads(
-        telecharger(
-            "https://overpass-api.de/api/interpreter",
-            urllib.parse.urlencode({"data": REQUETE_OSM}).encode(),
-            delai=240,
-        )
-    )
     grille: dict[tuple[int, int], list] = {}
-    for el in osm.get("elements", []):
+    for el in elements_osm():
         lat = el.get("lat") or (el.get("center") or {}).get("lat")
         lon = el.get("lon") or (el.get("center") or {}).get("lon")
         nom = nom_enseigne(el.get("tags", {}))
