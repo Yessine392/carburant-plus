@@ -7,8 +7,8 @@ Produit trois fichiers versionnés dans le dépôt :
   par département (source : fichiers quotidiens de donnees.roulez-eco.fr) ;
 - donnees/europe.json : prix moyens hebdomadaires en France et dans les pays
   frontaliers (source : Weekly Oil Bulletin de la Commission européenne, CC BY 4.0) ;
-- donnees/enseignes.json : enseigne de chaque station, retrouvée dans OpenStreetMap
-  (contributeurs OpenStreetMap, ODbL).
+- donnees/enseignes.json : enseigne de chaque station, d'après le jeu « Stations service »
+  d'OpenStreetMap France (contributeurs OpenStreetMap, ODbL).
 
 Chaque partie est indépendante : si une source ne répond pas, le fichier précédent
 est conservé et les autres parties sont quand même mises à jour.
@@ -17,9 +17,7 @@ from __future__ import annotations
 
 import io
 import json
-import math
 import sys
-import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ET
 import zipfile
@@ -180,59 +178,20 @@ def maj_europe() -> None:
 # 3. Enseignes (OpenStreetMap)
 # ---------------------------------------------------------------------------
 
-URL_STATIONS = (
-    "https://data.economie.gouv.fr/api/explore/v2.1/catalog/datasets/"
-    "prix-des-carburants-en-france-flux-instantane-v2/exports/json?select=id,geom"
-)
-# La requête France entière dépasse souvent le délai des serveurs Overpass : on découpe
-# la métropole et la Corse en carreaux de 3°, et on essaie plusieurs serveurs publics.
-SERVEURS_OVERPASS = [
-    "https://overpass-api.de/api/interpreter",
-    "https://overpass.private.coffee/api/interpreter",
-    "https://maps.mail.ru/osm/tools/overpass/api/interpreter",
-]
-CARREAUX = [(la, lo) for la in (41.0, 44.0, 47.0, 50.0) for lo in (-5.5, -2.5, 0.5, 3.5, 6.5)]
-
-
-def elements_osm() -> list:
-    import time
-
-    elements = []
-    for la, lo in CARREAUX:
-        requete = f'[out:json][timeout:90];nwr["amenity"="fuel"]({la},{lo},{la + 3},{lo + 3.1});out center tags;'
-        for essai in range(len(SERVEURS_OVERPASS) * 2):
-            serveur = SERVEURS_OVERPASS[essai % len(SERVEURS_OVERPASS)]
-            try:
-                rep = telecharger(serveur, urllib.parse.urlencode({"data": requete}).encode(), delai=120)
-                elements += json.loads(rep).get("elements", [])
-                break
-            except Exception as e:
-                print(f"enseignes : carreau {la},{lo} sur {serveur} : {e}", file=sys.stderr)
-                time.sleep(5)
-        else:
-            raise RuntimeError(f"carreau {la},{lo} indisponible")
-        time.sleep(1)
-    return elements
-
-GENERIQUES = {"station", "station service", "station-service", "carburant", "total", "fuel"}
+# Jeu « Stations service » publié par OpenStreetMap France sur data.gouv.fr : rapprochement
+# quotidien (projet Osmose-QA) entre les stations officielles et OpenStreetMap, avec la
+# référence officielle dans le tag ref:FR:prix-carburants. Bien plus fiable qu'Overpass.
+JEU_OSM = "https://www.data.gouv.fr/api/1/datasets/66feedb2bc371e9948215b5a/"
+GENERIQUES = {"station", "station service", "station-service", "carburant", "carburants", "fuel"}
 # Harmonisation de quelques graphies fréquentes dans OpenStreetMap.
 ALIAS = {
     "total": "TotalEnergies",
     "total access": "TotalEnergies Access",
-    "intermarché": "Intermarché",
+    "intermarche": "Intermarché",
     "e.leclerc": "E.Leclerc",
     "leclerc": "E.Leclerc",
-    "carrefour market": "Carrefour Market",
-    "super u": "Super U",
-    "hyper u": "Hyper U",
-    "système u": "Système U",
+    "systeme u": "Système U",
 }
-
-
-def distance_m(a_lat, a_lon, b_lat, b_lon) -> float:
-    x = math.radians(b_lon - a_lon) * math.cos(math.radians((a_lat + b_lat) / 2))
-    y = math.radians(b_lat - a_lat)
-    return math.hypot(x, y) * 6_371_000
 
 
 def nom_enseigne(tags: dict) -> str | None:
@@ -244,35 +203,24 @@ def nom_enseigne(tags: dict) -> str | None:
 
 
 def maj_enseignes() -> None:
-    stations = json.loads(telecharger(URL_STATIONS))
-    grille: dict[tuple[int, int], list] = {}
-    for el in elements_osm():
-        lat = el.get("lat") or (el.get("center") or {}).get("lat")
-        lon = el.get("lon") or (el.get("center") or {}).get("lon")
-        nom = nom_enseigne(el.get("tags", {}))
-        if lat is None or lon is None or not nom:
-            continue
-        grille.setdefault((int(lat * 100), int(lon * 100)), []).append((lat, lon, nom))
+    import csv
+
+    meta = json.loads(telecharger(JEU_OSM))
+    ressource = next(r for r in meta["resources"] if r.get("format", "").lower() == "csv" or r["url"].endswith(".csv"))
+    texte = telecharger(ressource["url"]).decode("utf-8-sig")
+    lecteur = csv.DictReader(io.StringIO(texte))
+    print(f"enseignes : colonnes {lecteur.fieldnames[:25]}")
+    col_ref = next(c for c in lecteur.fieldnames if "prix-carburants" in c or c in ("ref", "id"))
     resultat = {}
-    for s in stations:
-        g = s.get("geom") or {}
-        lat, lon = g.get("lat"), g.get("lon")
-        if lat is None or lon is None:
-            continue
-        meilleur = None
-        ci, cj = int(lat * 100), int(lon * 100)
-        for di in (-1, 0, 1):
-            for dj in (-1, 0, 1):
-                for o_lat, o_lon, nom in grille.get((ci + di, cj + dj), []):
-                    d = distance_m(lat, lon, o_lat, o_lon)
-                    if d <= 150 and (meilleur is None or d < meilleur[0]):
-                        meilleur = (d, nom)
-        if meilleur:
-            resultat[str(s["id"])] = meilleur[1]
+    for ligne in lecteur:
+        ref = (ligne.get(col_ref) or "").strip()
+        nom = nom_enseigne(ligne)
+        if ref.isdigit() and nom:
+            resultat[ref] = nom
     if len(resultat) < 1000:
         raise RuntimeError(f"seulement {len(resultat)} enseignes trouvées")
     ecrire_json(RACINE / "donnees/enseignes.json", dict(sorted(resultat.items())))
-    print(f"enseignes : {len(resultat)} / {len(stations)} stations")
+    print(f"enseignes : {len(resultat)} stations")
 
 
 if __name__ == "__main__":
