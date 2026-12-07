@@ -1,25 +1,31 @@
-# Après chaque mise en ligne réussie sur Vercel : tests de bout en bout sur mobile
-# (Android et iPhone) et audit Lighthouse, contre l'adresse réellement déployée.
+# Après chaque mise en ligne réussie sur Vercel (statut « Vercel » du commit) : tests de
+# bout en bout sur mobile (Android et iPhone) et audit Lighthouse, contre le site en ligne.
 name: Tests mobile après mise en ligne
 on:
-  deployment_status:
+  status:
   workflow_dispatch:
     inputs:
       url:
         description: "Adresse à tester"
         default: "https://carburant-plus.vercel.app"
 concurrency:
-  group: tests-mobile-${{ github.event.deployment.sha || github.sha }}
+  group: tests-mobile
   cancel-in-progress: true
 jobs:
   tests:
-    if: github.event_name == 'workflow_dispatch' || github.event.deployment_status.state == 'success'
+    # Seulement pour un déploiement Vercel réussi de la branche principale.
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.state == 'success' && github.event.context == 'Vercel' &&
+      contains(github.event.branches.*.name, 'main'))
     runs-on: ubuntu-latest
     timeout-minutes: 25
     env:
-      URL_A_TESTER: ${{ github.event.inputs.url || github.event.deployment_status.environment_url || github.event.deployment_status.target_url }}
+      URL_A_TESTER: ${{ github.event.inputs.url || 'https://carburant-plus.vercel.app' }}
     steps:
       - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event.sha || github.sha }}
       - uses: actions/setup-node@v5
         with:
           node-version: 22

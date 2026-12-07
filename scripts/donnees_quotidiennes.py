@@ -190,6 +190,9 @@ ALIAS = {
     "intermarche": "Intermarché",
     "e.leclerc": "E.Leclerc",
     "leclerc": "E.Leclerc",
+    "e. leclerc": "E.Leclerc",
+    "u": "Système U",
+    "total contact": "TotalEnergies Contact",
     "systeme u": "Système U",
 }
 
