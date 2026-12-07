@@ -63,6 +63,14 @@ export default function APropos() {
             Nationale). <strong className="text-texte">Itinéraires</strong> : OSRM, à partir des données OpenStreetMap.
             <strong className="text-texte"> Carte</strong> : OpenFreeMap et © contributeurs OpenStreetMap (licence ODbL).
           </p>
+          <p>
+            <strong className="text-texte">Enseignes</strong> : jeu « Stations service » d&apos;OpenStreetMap France
+            (licence ODbL). <strong className="text-texte">Bornes de recharge</strong> : base nationale IRVE consolidée
+            (Licence Ouverte). <strong className="text-texte">Tendance 30 jours</strong> : fichiers quotidiens du
+            Ministère de l&apos;Économie, moyennes calculées chaque nuit.{" "}
+            <strong className="text-texte">Pays frontaliers</strong> : Weekly Oil Bulletin de la Commission européenne
+            (CC BY 4.0), moyennes nationales hebdomadaires.
+          </p>
         </Bloc>
 
         <Bloc icone={ShieldCheck} titre="Vie privée">
@@ -83,6 +91,10 @@ export default function APropos() {
             <li>
               Votre carburant, vos réglages, vos favoris et vos derniers résultats restent sur votre téléphone (stockage
               local du navigateur). Effacer les données du site les supprime définitivement.
+            </li>
+            <li>
+              Les alertes de prix n&apos;utilisent aucun serveur de notifications : votre seuil reste sur l&apos;appareil,
+              qui vérifie lui-même les prix à l&apos;ouverture (et en arrière-plan si votre navigateur le permet).
             </li>
           </ul>
         </Bloc>
