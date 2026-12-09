@@ -74,3 +74,14 @@ test("tendance et données du jour disponibles", async ({ request }) => {
   expect(json.jours.length).toBeGreaterThanOrEqual(20);
   expect(json.frontaliers[0].code).toBe("BE");
 });
+
+test("fiche station : prix sur 30 jours et signalement d'un prix faux", async ({ page }) => {
+  await demarrer(page);
+  await page.locator("ol li button").first().click();
+  await expect(page.getByRole("heading", { name: "Prix sur 30 jours" })).toBeVisible();
+  await expect(page.getByText("Plus bas")).toBeVisible();
+  await expect(page.getByRole("link", { name: /Signaler un prix faux/ })).toHaveAttribute(
+    "href",
+    "https://www.prix-carburants.gouv.fr/contact/",
+  );
+});
