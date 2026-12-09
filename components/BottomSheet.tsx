@@ -72,7 +72,15 @@ export function BottomSheet({
     <motion.section
       aria-label="Liste des stations"
       className="verre fixed inset-x-0 z-20 flex flex-col rounded-t-[28px] shadow-douce"
-      style={{ top: HAUT_PLEIN, height: hauteur - HAUT_PLEIN, y }}
+      // En plein écran, fond opaque : sinon la carte (pastilles de prix, messages)
+      // reste visible à travers le verre dépoli et se mélange à la liste.
+      style={{
+        top: HAUT_PLEIN,
+        height: hauteur - HAUT_PLEIN,
+        y,
+        ...(position === "plein" ? { background: "var(--fond)", backdropFilter: "none", WebkitBackdropFilter: "none" } : {}),
+      }}
+      data-position={position}
       drag="y"
       dragListener={false}
       dragControls={controles}

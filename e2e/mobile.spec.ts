@@ -74,3 +74,13 @@ test("tendance et données du jour disponibles", async ({ request }) => {
   expect(json.jours.length).toBeGreaterThanOrEqual(20);
   expect(json.frontaliers[0].code).toBe("BE");
 });
+
+test("liste en plein écran : la carte ne se voit plus à travers", async ({ page }) => {
+  await demarrer(page);
+  await page.getByRole("button", { name: "Agrandir la liste" }).click();
+  const panneau = page.locator('section[aria-label="Liste des stations"]');
+  await expect(panneau).toHaveAttribute("data-position", "plein");
+  // Fond opaque : plus de pastilles de prix visibles par-dessus la liste.
+  const fond = await panneau.evaluate((el) => getComputedStyle(el).backgroundColor);
+  expect(fond).not.toMatch(/rgba\(.*,\s*0?\.\d+\)$/);
+});
