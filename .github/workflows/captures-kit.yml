@@ -1,0 +1,30 @@
+# Captures d'écran du site en ligne pour le kit de présentation Code Commun.
+# Lancé à la main ou par un push sur une branche claude/* qui modifie le script.
+name: Captures du kit de présentation
+on:
+  workflow_dispatch:
+  push:
+    branches: ["claude/**"]
+    paths: ["scripts/captures-kit.mjs", ".github/workflows/captures-kit.yml"]
+permissions:
+  contents: write
+jobs:
+  captures:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: node scripts/captures-kit.mjs https://carburant-plus.vercel.app captures-kit
+      - name: Enregistrer les captures sur la branche
+        run: |
+          git config user.name "carburant-plus-bot"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -f captures-kit
+          git commit -m "Captures du kit de présentation" || exit 0
+          git push -q origin HEAD:${GITHUB_REF_NAME}
