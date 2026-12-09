@@ -84,3 +84,14 @@ test("liste en plein écran : la carte ne se voit plus à travers", async ({ pag
   const fond = await panneau.evaluate((el) => getComputedStyle(el).backgroundColor);
   expect(fond).not.toMatch(/rgba\(.*,\s*0?\.\d+\)$/);
 });
+
+test("fiche station : prix sur 30 jours et signalement d'un prix faux", async ({ page }) => {
+  await demarrer(page);
+  await page.locator("ol li button").first().click();
+  await expect(page.getByRole("heading", { name: "Prix sur 30 jours" })).toBeVisible();
+  await expect(page.getByText("Plus bas")).toBeVisible();
+  await expect(page.getByRole("link", { name: /Signaler un prix faux/ })).toHaveAttribute(
+    "href",
+    "https://www.prix-carburants.gouv.fr/contact/",
+  );
+});
