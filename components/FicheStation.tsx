@@ -1,6 +1,6 @@
 "use client";
 // Fiche détaillée d'une station : tous les prix et leur fraîcheur, horaires, services,
-// « Y aller », partager, favori.
+// « Y aller », partager, favori, historique 30 jours et signalement d'un prix faux.
 import {
   ArrowLeft,
   Bell,
@@ -9,6 +9,7 @@ import {
   Car,
   Clock,
   Droplets,
+  Flag,
   Heart,
   Home,
   Navigation,
@@ -27,10 +28,12 @@ import type { Alerte } from "@/lib/alertes";
 import { CARBURANTS, infoCarburant } from "@/lib/carburants";
 import { phraseEconomie } from "@/lib/economie";
 import { estPerime, libelleFraicheur } from "@/lib/fraicheur";
+import { texteSignalement, URL_CONTACT_PRIX_CARBURANTS } from "@/lib/historique";
 import { lienItineraire, vibrer } from "@/lib/navigation";
 import type { CodeCarburant, Station, StationAffichee } from "@/lib/types";
 import type { Niveau } from "@/lib/couleurs";
 import { km, minutes } from "./CarteStation";
+import { HistoriquePrix } from "./HistoriquePrix";
 import { PrixAnime } from "./PrixAnime";
 
 const COULEUR: Record<Niveau, string> = { bon: "bg-bon", moyen: "bg-moyen", cher: "bg-cher", inconnu: "bg-slate-600" };
@@ -257,6 +260,8 @@ export function FicheStation({
           </p>
         )}
 
+        <HistoriquePrix idStation={s.id} cp={s.cp} carburant={carburant} prixActuel={prix} />
+
         <section aria-labelledby="titre-prix" className="rounded-[24px] border border-bordure bg-surface-forte/70 p-4">
           <h3 id="titre-prix" className="mb-2 font-semibold">
             Tous les carburants
@@ -312,10 +317,41 @@ export function FicheStation({
             </ul>
           </section>
         )}
-        <p className="px-2 text-center text-xs text-texte-3">
-          Une différence sur place ? Signalez-la sur prix-carburants.gouv.fr (rubrique contact).
-        </p>
+        <SignalerPrix station={s} carburant={carburant} prix={prix} />
       </div>
+    </div>
+  );
+}
+
+/** Copie un message prérempli puis ouvre le formulaire de contact officiel. */
+function SignalerPrix({ station: s, carburant, prix }: { station: Station; carburant: CodeCarburant; prix: number | null }) {
+  const [copie, setCopie] = useState(false);
+  async function signaler() {
+    vibrer();
+    const texte = texteSignalement({ ...s, carburant: infoCarburant(carburant).nom, prixAffiche: prix });
+    try {
+      await navigator.clipboard.writeText(texte);
+      setCopie(true);
+    } catch {
+      /* presse-papiers indisponible : le formulaire s'ouvre quand même */
+    }
+  }
+  return (
+    <div className="px-1 text-center">
+      <a
+        href={URL_CONTACT_PRIX_CARBURANTS}
+        target="_blank"
+        rel="noopener noreferrer"
+        onClick={signaler}
+        className="inline-flex min-h-11 items-center gap-2 rounded-full border border-bordure px-4 text-sm font-medium text-texte-2"
+      >
+        <Flag aria-hidden className="size-4" /> Signaler un prix faux
+      </a>
+      <p role="status" className="mt-1.5 text-xs text-texte-3">
+        {copie
+          ? "Message copié : collez-le dans le formulaire de prix-carburants.gouv.fr et indiquez le prix constaté."
+          : "Ouvre le formulaire officiel de prix-carburants.gouv.fr avec un message prêt à coller."}
+      </p>
     </div>
   );
 }

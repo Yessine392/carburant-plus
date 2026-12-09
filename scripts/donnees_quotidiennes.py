@@ -8,13 +8,17 @@ Produit trois fichiers versionnés dans le dépôt :
 - donnees/europe.json : prix moyens hebdomadaires en France et dans les pays
   frontaliers (source : Weekly Oil Bulletin de la Commission européenne, CC BY 4.0) ;
 - donnees/enseignes.json : enseigne de chaque station, d'après le jeu « Stations service »
-  d'OpenStreetMap France (contributeurs OpenStreetMap, ODbL).
+  d'OpenStreetMap France (contributeurs OpenStreetMap, ODbL) ;
+- public/historique/<département>.json : prix de chaque station sur 30 jours, servis
+  tels quels au navigateur pour la courbe de la fiche station (mêmes fichiers quotidiens
+  que la tendance).
 
 Chaque partie est indépendante : si une source ne répond pas, le fichier précédent
 est conservé et les autres parties sont quand même mises à jour.
 """
 from __future__ import annotations
 
+import functools
 import io
 import json
 import sys
@@ -61,11 +65,20 @@ def departement(cp: str) -> str | None:
 # 1. Tendance sur 30 jours
 # ---------------------------------------------------------------------------
 
+@functools.lru_cache(maxsize=None)
+def zip_du_jour(jour: date) -> bytes:
+    """Fichier quotidien (zip, ~1 Mo), téléchargé une seule fois par exécution."""
+    return telecharger(f"https://donnees.roulez-eco.fr/opendata/jour/{jour:%Y%m%d}")
+
+
+def xml_du_jour(jour: date) -> bytes:
+    with zipfile.ZipFile(io.BytesIO(zip_du_jour(jour))) as z:
+        return z.read(z.namelist()[0])
+
+
 def moyennes_du_jour(jour: date) -> dict:
     """Moyennes par carburant (France et départements) d'après le fichier du jour."""
-    brut = telecharger(f"https://donnees.roulez-eco.fr/opendata/jour/{jour:%Y%m%d}")
-    with zipfile.ZipFile(io.BytesIO(brut)) as z:
-        xml = z.read(z.namelist()[0])
+    xml = xml_du_jour(jour)
     limite = datetime.combine(jour - timedelta(days=7), datetime.min.time())
     sommes: dict[str, dict[str, list[float]]] = {}  # zone -> carburant -> [somme, nombre]
     for _, pdv in ET.iterparse(io.BytesIO(xml)):
@@ -117,6 +130,54 @@ def maj_tendance() -> None:
         return
     brut = {j: par_jour[j] for j in gardes}
     ecrire_json(chemin, {"majLe": datetime.utcnow().strftime("%Y-%m-%dT%H:%M:%SZ"), "jours": gardes, "brut": brut})
+
+
+def maj_historique() -> None:
+    """Prix de chaque station jour par jour, un fichier par département.
+
+    Format compact : pour chaque station et chaque carburant, seuls les changements
+    sont gardés, sous la forme [indice du jour, prix]. Le navigateur reconstitue la
+    série complète en prolongeant le dernier prix connu.
+    """
+    hier = date.today() - timedelta(days=1)
+    jours = [hier - timedelta(days=i) for i in range(JOURS - 1, -1, -1)]
+    series: dict[str, dict[str, dict[str, list]]] = {}  # dép -> station -> carburant -> [[i, prix]]
+    lus = 0
+    for i, j in enumerate(jours):
+        try:
+            xml = xml_du_jour(j)
+        except Exception as e:
+            print(f"historique : {j} indisponible ({e})", file=sys.stderr)
+            continue
+        lus += 1
+        for _, pdv in ET.iterparse(io.BytesIO(xml)):
+            if pdv.tag != "pdv":
+                continue
+            dep, ident = departement(pdv.get("cp", "")), pdv.get("id", "")
+            if dep and ident.isdigit():
+                station = series.setdefault(dep, {}).setdefault(ident, {})
+                for prix in pdv.findall("prix"):
+                    code = NOMS_XML.get(prix.get("nom", ""))
+                    try:
+                        valeur = float(prix.get("valeur", ""))
+                    except ValueError:
+                        continue
+                    if valeur > 100:
+                        valeur /= 1000
+                    if not code or not 0.3 < valeur < 4:
+                        continue
+                    valeur = round(valeur, 3)
+                    s = station.setdefault(code, [])
+                    if not s or s[-1][1] != valeur:
+                        s.append([i, valeur])
+            pdv.clear()
+    if lus < 7:
+        raise RuntimeError(f"seulement {lus} jours lus, fichiers conservés")
+    cles = [j.isoformat() for j in jours]
+    for dep, stations in series.items():
+        stations = {k: v for k, v in sorted(stations.items()) if v}
+        ecrire_json(RACINE / f"public/historique/{dep}.json", {"jours": cles, "stations": stations})
+    print(f"historique : {lus} jours, {sum(len(v) for v in series.values())} stations, {len(series)} départements")
 
 
 # ---------------------------------------------------------------------------
@@ -241,8 +302,14 @@ def maj_enseignes() -> None:
 
 if __name__ == "__main__":
     erreurs = 0
-    parties = sys.argv[1:] or ["tendance", "europe", "enseignes"]
-    for nom, fn in (("tendance", maj_tendance), ("europe", maj_europe), ("enseignes", maj_enseignes)):
+    parties = sys.argv[1:] or ["tendance", "historique", "europe", "enseignes"]
+    taches = (
+        ("tendance", maj_tendance),
+        ("historique", maj_historique),
+        ("europe", maj_europe),
+        ("enseignes", maj_enseignes),
+    )
+    for nom, fn in taches:
         if nom not in parties:
             continue
         try:
