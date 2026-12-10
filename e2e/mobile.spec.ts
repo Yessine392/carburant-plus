@@ -95,3 +95,14 @@ test("fiche station : prix sur 30 jours et signalement d'un prix faux", async ({
     "https://www.prix-carburants.gouv.fr/contact/",
   );
 });
+
+test("mode trajet avec autonomie : arrêt conseillé en tête de liste", async ({ page }) => {
+  await demarrer(page);
+  await page.getByRole("tab", { name: "Trajet" }).click();
+  await page.locator("#autonomie").fill("100");
+  await page.getByRole("combobox", { name: "Arrivée" }).fill("Marseille");
+  await page.getByRole("option", { name: /Marseille/ }).first().click();
+  await expect(page.getByRole("heading", { level: 1 })).toContainText(/station/, { timeout: 40_000 });
+  await expect(page.getByText(/plein(s)? conseillé|Faites le plein avant le km/).first()).toBeVisible();
+  await expect(page.locator("ol li").first()).toContainText(/Arrêt (conseillé|1 sur)/);
+});

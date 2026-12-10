@@ -38,7 +38,7 @@ import {
 import { departementDepuisCp, type ReponseTendance } from "@/lib/tendance";
 import { echellePrix } from "@/lib/couleurs";
 import { type AlerteDeclenchee, alertesDeclenchees, majApresVerification } from "@/lib/alertes";
-import { planifierArret } from "@/lib/autonomie";
+import { type PlanArret, planifierArrets } from "@/lib/autonomie";
 import { filtrerBornes, PUISSANCES_MIN, puissance, vitesse } from "@/lib/bornes";
 import { filtrerStations, nombreFiltresActifs } from "@/lib/filtres";
 import { euros, moyenne, prixLitre } from "@/lib/economie";
@@ -401,7 +401,7 @@ export function Application({ modeInitial = "autour" }: { modeInitial?: Mode }) 
   const plan = useMemo(
     () =>
       mode === "trajet" && trajet && prefs.autonomieKm
-        ? planifierArret(stationsZone, carburant, prefs.autonomieKm, trajet.distanceKm, { volume: prefs.volume })
+        ? planifierArrets(stationsZone, carburant, prefs.autonomieKm, trajet.distanceKm, { volume: prefs.volume, dureeMin: trajet.dureeMin })
         : null,
     [mode, trajet, stationsZone, carburant, prefs.autonomieKm, prefs.volume],
   );
@@ -409,9 +409,11 @@ export function Application({ modeInitial = "autour" }: { modeInitial?: Mode }) 
     const liste = trierStations(stationsZone, carburant, prefs.tri, {
       volume: prefs.volume,
     });
-    // L'arrêt conseillé (mode trajet avec autonomie) passe en tête de liste.
-    const arret = plan?.arretId ? liste.find((s) => s.id === plan.arretId) : undefined;
-    return arret ? [arret, ...liste.filter((s) => s !== arret)] : liste;
+    // Les arrêts conseillés (mode trajet avec autonomie) passent en tête de liste, dans l'ordre du trajet.
+    const ids = plan?.arrets.map((a) => a.id) ?? [];
+    if (!ids.length) return liste;
+    const arrets = ids.map((id) => liste.find((s) => s.id === id)).filter((s) => s !== undefined);
+    return [...arrets, ...liste.filter((s) => !ids.includes(s.id))];
   }, [stationsZone, carburant, prefs.tri, prefs.volume, plan]);
   const prixZone = useMemo(
     () => stationsBrutes.map((s) => prixDisponible(s, carburant)).filter((p): p is number => p !== null),
@@ -717,11 +719,7 @@ export function Application({ modeInitial = "autour" }: { modeInitial?: Mode }) 
           {plan && (
             <span className="mt-1 flex items-center gap-1.5 font-medium text-texte">
               <Fuel aria-hidden className="size-4 shrink-0" />
-              {plan.suffisante
-                ? `Autonomie suffisante (${prefs.autonomieKm} km) : faites le plein où c'est le moins cher.`
-                : plan.arretId
-                  ? `Faites le plein avant le km ${Math.round(plan.limiteKm)} : arrêt conseillé signalé ci-dessous.`
-                  : `Aucune station avant le km ${Math.round(plan.limiteKm)} : élargissez l'écart autour de l'itinéraire.`}
+              {messagePlan(plan, prefs.autonomieKm ?? 0)}
             </span>
           )}
           {trajet.source === "ligne-droite" && (
@@ -968,7 +966,7 @@ export function Application({ modeInitial = "autour" }: { modeInitial?: Mode }) 
               active={s.id === selection}
               favori={favoris.some((f) => f.id === s.id)}
               modeTrajet={mode === "trajet"}
-              mention={plan?.arretId === s.id ? "Arrêt conseillé" : undefined}
+              mention={mentionArret(plan, s.id)}
               onOuvrir={() => ouvrir(s.id)}
             />
           ))}
@@ -1278,3 +1276,22 @@ export function Application({ modeInitial = "autour" }: { modeInitial?: Mode }) 
 
 // Réexport pratique pour la page « À propos »
 export { euros, km };
+
+/** Phrase d'aide du mode trajet selon les arrêts prévus. */
+function messagePlan(plan: PlanArret, autonomieKm: number): string {
+  const km = (v: number) => Math.round(v).toLocaleString("fr-FR");
+  if (plan.suffisante) return `Autonomie suffisante (${autonomieKm} km) : faites le plein où c'est le moins cher.`;
+  if (!plan.arrets.length)
+    return `Aucune station avant le km ${km(plan.limiteKm)} : élargissez l'écart autour de l'itinéraire.`;
+  const suite = plan.bloqueAuKm !== null ? ` Plus aucune station trouvée avant le km ${km(plan.bloqueAuKm)}.` : "";
+  if (plan.arrets.length === 1)
+    return `Faites le plein avant le km ${km(plan.limiteKm)} : arrêt conseillé signalé ci-dessous.${suite}`;
+  const etapes = plan.arrets.map((a) => `km ${km(a.positionKm)}`).join(", ");
+  return `${plan.arrets.length} pleins conseillés (${etapes}), signalés en tête de liste.${suite}`;
+}
+
+function mentionArret(plan: PlanArret | null, id: string): string | undefined {
+  const i = plan?.arrets.findIndex((a) => a.id === id) ?? -1;
+  if (!plan || i < 0) return undefined;
+  return plan.arrets.length > 1 ? `Arrêt ${i + 1} sur ${plan.arrets.length}` : "Arrêt conseillé";
+}
